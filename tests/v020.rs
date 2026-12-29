@@ -170,12 +170,18 @@ fn user_selected_import_keeps_source_and_backs_up_destination() -> Result<()> {
     let before = fs::read(source.join("almrun.db"))?;
     let mut current = Db::open(&target.join("wonrun.db"))?;
     current.save(&[Item::file("before.exe")])?;
+    let before_command = current.load()?.remove(0);
+    current.record(&before_command, "before", "", &Ini::config(""))?;
     fs::write(target.join("WonRun.ini"), DEFAULT)?;
     let cfg = import_legacy(&source, &target, &mut current, &Ini::config(""))?;
     assert_eq!(cfg.get("HotKey"), "Ctrl+Alt+W");
     assert!(!cfg.on("AutoRun"));
     assert_eq!(cfg.num("Opacity"), 88);
     let command = current.load()?.remove(0);
+    assert_ne!(before_command.id, command.id);
+    let mut imported = vec![command.clone()];
+    current.rebuild(&mut imported)?;
+    assert_eq!(imported[0].count, 0);
     assert_eq!(command.alias, "笔记");
     assert!(command.key.is_empty());
     let backup = fs::read_dir(target.join("backups"))?

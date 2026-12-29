@@ -93,6 +93,13 @@ pub fn run() -> Result<()> {
         }
         Err(e) => return Err(e.into()),
     };
+    if let Some(s) = &existing {
+        let config = s.query_config()?;
+        ensure!(
+            Path::new(config.executable_path.to_string_lossy().trim_matches('"')) == bin,
+            "同名服务的路径不匹配"
+        );
+    }
     let info = |start_type| ServiceInfo {
         name: SERVICE.into(),
         display_name: "WonRun · NTFS 文件索引".into(),
@@ -152,11 +159,6 @@ pub fn run() -> Result<()> {
         }
     }
     if let Some(s) = &existing {
-        let config = s.query_config()?;
-        ensure!(
-            Path::new(config.executable_path.to_string_lossy().trim_matches('"')) == bin,
-            "同名服务的路径不匹配"
-        );
         if op == "--start" {
             s.change_config(&info(ServiceStartType::AutoStart))?;
             s.start::<&str>(&[])?;
@@ -170,10 +172,14 @@ pub fn run() -> Result<()> {
             use windows_sys::Win32::System::Threading::{
                 OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
             };
-            let process = before.process_id.and_then(|pid| {
-                let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
-                (h != 0).then(|| unsafe { OwnedHandle::from_raw_handle(h as _) })
-            });
+            let pid = before
+                .process_id
+                .ok_or_else(|| anyhow::anyhow!("服务正在切换状态，请稍后重试"))?;
+            let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            if raw == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let process = unsafe { OwnedHandle::from_raw_handle(raw as _) };
             if before.current_state != ServiceState::StopPending {
                 s.stop()?;
             }
@@ -187,9 +193,9 @@ pub fn run() -> Result<()> {
                 s.query_status()?.current_state == ServiceState::Stopped,
                 "服务仍在停止"
             );
-            if let Some(p) = process {
+            {
                 ensure!(
-                    unsafe { WaitForSingleObject(p.as_raw_handle() as isize, 5000) }
+                    unsafe { WaitForSingleObject(process.as_raw_handle() as isize, 5000) }
                         == WAIT_OBJECT_0,
                     "请等待旧进程退出后重试"
                 );
