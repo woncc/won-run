@@ -64,7 +64,7 @@ pub unsafe fn draw(b: isize) -> isize {
     let brush = CreateSolidBrush(if on {
         color(
             "listfocusbgcolor",
-            if bg < 0x888888 { 0x684631 } else { 0xf9ede1 },
+            if bg < 0x888888 { 0x27394d } else { 0xdfeeff },
         )
     } else {
         bg
@@ -73,7 +73,7 @@ pub unsafe fn draw(b: isize) -> isize {
     FillRect(d.hDC, &r, if !on && pattern != 0 { pattern } else { brush });
     DeleteObject(brush);
     if on {
-        let accent = CreateSolidBrush(if bg < 0x888888 { 0xffbf75 } else { 0xc68805 });
+        let accent = CreateSolidBrush(if bg < 0x888888 { 0x50a4ff } else { 0x005aec });
         let mut stripe = r;
         stripe.right = stripe.left + px(4);
         stripe.top += px(4);
@@ -87,7 +87,7 @@ pub unsafe fn draw(b: isize) -> isize {
         if on {
             color(
                 "listfocustextcolor",
-                if bg < 0x888888 { 0xffffff } else { 0x834010 },
+                if bg < 0x888888 { 0xffffff } else { 0x003489 },
             )
         } else {
             fg
@@ -107,12 +107,24 @@ pub unsafe fn draw(b: isize) -> isize {
     } else {
         String::new()
     });
-    r.left += px(10);
+    let (compact, stacked) = SKIN.with_borrow(|s| {
+        let layout = s.at("skinvalues", "resultlayout");
+        (
+            layout.eq_ignore_ascii_case("compact"),
+            layout.eq_ignore_ascii_case("paths") && r.bottom - r.top >= px(48),
+        )
+    });
+    let mut index = r;
+    index.left = if compact {
+        r.right - px(22)
+    } else {
+        r.left + px(10)
+    };
     DrawTextW(
         d.hDC,
         num.as_ptr(),
         -1,
-        &mut r,
+        &mut index,
         DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
     );
     let path = PATHS.with_borrow(|v| v.get(i).cloned().unwrap_or_default());
@@ -142,7 +154,7 @@ pub unsafe fn draw(b: isize) -> isize {
     };
     DrawIconEx(
         d.hDC,
-        r.left + px(25),
+        r.left + px(if compact { 12 } else { 35 }),
         (r.top + r.bottom - px(18)) / 2,
         h,
         px(18),
@@ -156,14 +168,32 @@ pub unsafe fn draw(b: isize) -> isize {
     let text = parts.next().unwrap_or_default();
     let note = parts.next().unwrap_or_default();
     let source = parts.next().unwrap_or_default();
-    r.left += px(55);
-    let edge = r.right - px(12);
-    r.right = r.left + px(252);
+    r.left += px(if compact { 42 } else { 65 });
+    let mut tag = r;
+    tag.right -= px(if compact { 42 } else { 12 });
+    tag.left = tag.right - px(46);
+    let mut title = r;
+    r.right = tag.left - px(8);
+    if stacked {
+        let middle = (r.top + r.bottom) / 2;
+        title.right = r.right;
+        title.bottom = middle;
+        title.top += px(3);
+        r.top = middle;
+        r.bottom -= px(3);
+    } else {
+        title.right = r.left + px(if compact { 215 } else { 252 });
+        r.left = title.right + px(10);
+    }
     let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    DrawTextW(d.hDC, w(text).as_ptr(), -1, &mut r, flags | DT_END_ELLIPSIS);
-    r.left = r.right + px(10);
-    r.right = edge - px(54);
-    SetTextColor(d.hDC, if bg < 0x888888 { 0xddd0c7 } else { 0x796450 });
+    DrawTextW(
+        d.hDC,
+        w(text).as_ptr(),
+        -1,
+        &mut title,
+        flags | DT_END_ELLIPSIS,
+    );
+    SetTextColor(d.hDC, if bg < 0x888888 { 0xd4cfc9 } else { 0x695e59 });
     DrawTextW(
         d.hDC,
         w(note).as_ptr(),
@@ -171,10 +201,8 @@ pub unsafe fn draw(b: isize) -> isize {
         &mut r,
         flags | DT_PATH_ELLIPSIS,
     );
-    r.left = r.right;
-    r.right = edge;
-    SetTextColor(d.hDC, if bg < 0x888888 { 0xd6df7d } else { 0x796008 });
-    DrawTextW(d.hDC, w(source).as_ptr(), -1, &mut r, flags | DT_RIGHT);
+    SetTextColor(d.hDC, if bg < 0x888888 { 0x7fbaff } else { 0x134598 });
+    DrawTextW(d.hDC, w(source).as_ptr(), -1, &mut tag, flags | DT_RIGHT);
     1
 }
 

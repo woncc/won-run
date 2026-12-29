@@ -5,7 +5,7 @@ use won_run::search::{Scope, split_query};
 const MODES: [(&str, &str); 4] = [
     ("normal", "普通目录"),
     ("fast", "高速 NTFS"),
-    ("everything", "Everything"),
+    ("everything", "外部 Everything"),
     ("off", "关闭"),
 ];
 const FLAGS: [(&str, &str); 4] = [
@@ -17,7 +17,13 @@ const FLAGS: [(&str, &str); 4] = [
 impl App {
     pub(super) unsafe fn file_page(&mut self) {
         self.begin(7, "WonRun  ·  文件搜索", 568);
-        self.label(0, "搜索引擎", 16, 14, 620);
+        self.label(
+            0,
+            "普通目录和高速 NTFS 均为内置搜索，无需安装 Everything。",
+            16,
+            14,
+            645,
+        );
         for (i, (v, t)) in MODES.iter().enumerate() {
             let b = self.add(
                 300 + i as isize,
@@ -80,7 +86,7 @@ impl App {
         self.label(325, "正在读取索引状态…", 16, 362, 650);
         self.label(
             0,
-            "安装或更新服务需要管理员许可。更改磁盘范围后请更新服务。",
+            "仅高速模式需要安装服务。安装或更新需管理员权限，更改盘符后请更新。",
             16,
             398,
             651,

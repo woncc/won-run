@@ -1,0 +1,10 @@
+[SkinValues]
+ResultLayout=compact
+ListItems=6
+ListRowHeight=29
+FontSize=20
+ListFontSize=15
+TextBackColor=#FFFFFF
+ListTextColor=#20242C
+ListFocusBgColor=#FFF0DF
+ListFocusTextColor=#8A3100

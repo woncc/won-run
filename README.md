@@ -2,7 +2,11 @@
 
 # WonRun
 
-**一处输入，启动程序、执行命令、查找本机文件。** WonRun 是面向 Windows 10 / 11 x64 的 Rust 原生启动器。按下 <kbd>Alt</kbd> + <kbd>R</kbd>，输入 `jsb` 打开记事本，或输入 `e: 报价单` 查文件。支持离线使用，无需账号、Everything 或额外的 Web 运行时。
+**打开应用、执行命令、搜索文件，一个输入框就够了。**
+
+WonRun 自带文件搜索，**无需安装 Everything**。按下 <kbd>Alt</kbd> + <kbd>R</kbd>，输入 `jsb` 打开记事本，或输入 `e: 报价单` 查找文件。普通目录开箱即用，搜索整个本地 NTFS 盘可启用随包提供的高速索引服务。已有 Everything 的用户也可以继续使用它。
+
+适用于 Windows 10 / 11 x64。Rust 原生程序，支持离线使用，无需账号或 Web 运行时。
 
 [下载 v0.1.1 便携版](https://github.com/woncc/won-run/releases/download/v0.1.1/WonRun-v0.1.1-windows-x64.zip) · [SHA-256 校验文件](https://github.com/woncc/won-run/releases/download/v0.1.1/WonRun-v0.1.1-windows-x64.zip.sha256) · [全部版本](https://github.com/woncc/won-run/releases) · [Windows 构建](https://github.com/woncc/won-run/actions/workflows/ci.yml)
 
@@ -27,13 +31,26 @@
 
 **与 ALMRun 同时使用**　默认按键与 ALMRun-rs v0.2.0 一致。Alt + R 和 Alt + L 是全局快捷键，同一个组合只能由先注册成功的程序响应。WonRun 不会抢占、改键或弹窗打断。把鼠标停在托盘图标上或打开「参数配置」可查看未注册的组合。单击 WonRun 托盘图标即可打开窗口。按键释放后重新保存配置或重启 WonRun 可重试注册。
 
+## 界面样式
+
+开发版采用橙色图标和选中标记，保留原有快捷键和操作位置。下方截图和上方下载链接对应蓝色图标的 v0.1.1 正式版。开发版可在「参数配置 → 皮肤」选择解压目录下的 `skins` 文件并保存。取消「自定义皮肤」即可恢复默认样式。
+
+| 样式 | 适合的场景 |
+|---|---|
+| 默认 | 熟悉原版布局，保留左侧序号和八行结果 |
+| Compact.skn | 用键盘快速启动，图标和名称靠左，序号移到右侧 |
+| Paths.skn | 查找同名文件，文件名和所在目录分两行显示 |
+| Ink.skn | 深色列表，较大的行距和暖橙色选中标记 |
+
 ## 选一种文件搜索方式
+
+前两种都由 WonRun 提供。只有选择第三种时才需要运行 Everything。
 
 | 模式 | 适用场景 | 运行方式 |
 |---|---|---|
 | 普通目录（默认） | 桌面、文档、非 NTFS 目录 | 当前用户后台扫描，可监听更改。无需安装服务 |
 | **高速 NTFS** | 多个本地固定盘、大量文件 | 安装随包提供的索引服务，可叠加普通目录 |
-| Everything | 已使用 Everything 并希望沿用语法 | 调用正在运行的桌面客户端。不可用时仍可使用本地命令 |
+| 外部 Everything | 已使用 Everything 并希望沿用语法 | 调用正在运行的桌面客户端。不可用时仍可使用本地命令 |
 | 关闭 | 只需要启动器 | 保留应用、命令、命令目录及插件，停止本实例的文件搜索 |
 
 ![Surface 上的文件搜索设置和真实卷状态](screenshots/settings.png)

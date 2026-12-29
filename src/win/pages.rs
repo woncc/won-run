@@ -33,7 +33,6 @@ impl App {
             Ini::default()
         };
         skin.set("skinvalues", "indexfrom0to9", self.c.get("IndexFrom0to9"));
-        draw::skin(skin.clone());
         let mut light = u32::from(!self.c.on("DarkMode"));
         let mut len = 4;
         use windows_sys::Win32::System::Registry::*;
@@ -56,11 +55,11 @@ impl App {
         };
         let bg = color(
             "textbackcolor",
-            if light == 0 { 0x28221e } else { 0xfdfaf7 },
+            if light == 0 { 0x28221e } else { 0xfcfcfd },
         );
         let fg = color(
             "listtextcolor",
-            if light == 0 { 0xf8f6f4 } else { 0x442913 },
+            if light == 0 { 0xf8f6f4 } else { 0x2d2723 },
         );
         let (_, _, old) = THEME.replace((fg, bg, CreateSolidBrush(bg)));
         if old != 0 {
@@ -95,6 +94,7 @@ impl App {
                 .as_ptr(),
             )
         }
+        draw::skin(skin);
         InvalidateRect(self.h, null(), 1);
     }
     pub(super) unsafe fn begin(&mut self, page: usize, t: &str, height: i32) {
@@ -984,7 +984,7 @@ impl App {
                     w(concat!(
                         "WonRun ",
                         env!("CARGO_PKG_VERSION"),
-                        " · Windows x64\nNTFS · LuaJIT · SQLite FTS5"
+                        " · Windows x64\n\n启动应用、执行命令、查找文件。\n内置文件搜索，无需安装 Everything。\n\nNTFS · LuaJIT · SQLite FTS5"
                     ))
                     .as_ptr(),
                     w("关于 WonRun").as_ptr(),

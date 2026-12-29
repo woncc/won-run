@@ -1,0 +1,10 @@
+[SkinValues]
+ResultLayout=paths
+ListItems=5
+ListRowHeight=54
+FontSize=21
+ListFontSize=15
+TextBackColor=#FFFBF5
+ListTextColor=#28231F
+ListFocusBgColor=#FFE7D1
+ListFocusTextColor=#722600

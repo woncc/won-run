@@ -27,6 +27,7 @@ files = {
     "LICENSE":Path("LICENSE"), "LICENSE-goz":Path("LICENSE-goz"),
     "WonRunService.exe":src/"WonRunService.exe",
     "resources/mark.svg":Path("resources/mark.svg"),
+    **{f"skins/{name}.skn": Path(f"resources/skins/{name}.skn") for name in ("Compact", "Paths", "Ink")},
     **{str(p.as_posix()):p for p in Path("screenshots").glob("*.png")},
     "NOTICE.md": Path("NOTICE.md"),
 }
