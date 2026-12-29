@@ -350,7 +350,25 @@ fn service_main(_: Vec<OsString>) {
 }
 fn serve() -> Result<()> {
     goz_winfs::enable_volume_privileges()?;
-    let drives = fs::read_to_string(home()?.join("drives"))?;
+    // Only in the SCM callback. The installer resolves Program Files via
+    // Known Folders, protects the directory and registers the exact image.
+    // Do not use the working directory, arguments or an environment override.
+    let image = std::env::current_exe()?;
+    let dir = image
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("服务目录无效"))?;
+    ensure!(
+        image.is_absolute()
+            && image.file_name() == Some("WonRunService.exe".as_ref())
+            && dir.file_name() == Some("WonRunIndex".as_ref()),
+        "服务映像位置无效"
+    );
+    let drives_path = dir.join("drives");
+    let cache = dir.join("index");
+    for node in [dir, &image, &drives_path, &cache] {
+        check_node(node)?;
+    }
+    let drives = fs::read_to_string(drives_path)?;
     let mut slots = vec![];
     for v in goz_winfs::enumerate_volumes()?
         .into_iter()
@@ -366,7 +384,8 @@ fn serve() -> Result<()> {
         };
         let slot = Arc::new(RwLock::new(Err(format!("{root} 正在建立索引"))));
         slots.push(slot.clone());
-        thread::spawn(move || volume::watch(v, root, slot));
+        let cache = cache.clone();
+        thread::spawn(move || volume::watch(v, root, slot, &cache));
     }
     let security = goz_winfs::build_pipe_security()?;
     for i in 0..4 {

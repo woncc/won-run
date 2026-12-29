@@ -2136,6 +2136,7 @@ impl VolumeIndex {
     /// mutation. Leave indices using the off-lock RoomPlan contract unsealed.
     pub fn pack_columns(&mut self) {
         self.epoch += 1;
+        self.names.use_sorted_interning();
         self.entries.pack_columns();
     }
 

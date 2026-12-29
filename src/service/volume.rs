@@ -146,12 +146,12 @@ fn apply(db: &mut Catalog, h: &VolumeHandle, buf: &[u8], pending: &mut Pending) 
     }
     Ok(batch.next_usn)
 }
-fn run(v: &VolumeInfo, root: &str, slot: &Slot) -> Result<()> {
+fn run(v: &VolumeInfo, root: &str, slot: &Slot, cache: &Path) -> Result<()> {
     let h = open_volume(&v.guid_path)?;
     let JournalQuery::Active(j) = query_usn_journal(&h)? else {
         bail!("USN 不可用，请选普通模式")
     };
-    let path = super::home()?.join("index").join(format!(
+    let path = cache.join(format!(
         "{}.wri",
         v.guid_path
             .trim_end_matches('\\')
@@ -208,9 +208,9 @@ fn run(v: &VolumeInfo, root: &str, slot: &Slot) -> Result<()> {
         cursor = apply(state.as_mut().unwrap(), &h, &buf[..n], &mut pending)?;
     }
 }
-pub fn watch(v: VolumeInfo, root: String, slot: Slot) {
+pub fn watch(v: VolumeInfo, root: String, slot: Slot, cache: &Path) {
     loop {
-        if let Err(e) = run(&v, &root, &slot) {
+        if let Err(e) = run(&v, &root, &slot, cache) {
             *slot.write().unwrap() = Err(format!("{root} {e} · 可切换普通模式"));
             std::thread::sleep(Duration::from_secs(8));
         }

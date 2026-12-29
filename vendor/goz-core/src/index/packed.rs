@@ -36,13 +36,19 @@ impl Value for u32 {
         }
     }
 }
+// NTFS file references have a 48-bit record number and a 16-bit sequence.
+// Encode the signed row delta modulo 2^48. Keep the uncommon high byte
+// of the sequence at the top so the common case only pays for one byte.
+const RECORD: u64 = (1 << 48) - 1;
 impl Value for Frn {
     fn encode(self, row: usize) -> u64 {
-        // Keep the entire sequence number, including when a slot is reused.
-        zigzag(self.0.rotate_left(16).wrapping_sub((row as u64) << 16))
+        let delta = (self.0 & RECORD).wrapping_sub(row as u64);
+        let signed = ((delta << 16) as i64 >> 16) as u64;
+        (self.0 & (0xff << 56)) | (zigzag(signed) << 8) | ((self.0 >> 48) & 0xff)
     }
     fn decode(v: u64, row: usize) -> Self {
-        Frn(unzig(v).wrapping_add((row as u64) << 16).rotate_right(16))
+        let record = unzig((v >> 8) & RECORD).wrapping_add(row as u64) & RECORD;
+        Frn((v & (0xff << 56)) | ((v & 0xff) << 48) | record)
     }
 }
 impl Value for u64 {
@@ -259,6 +265,8 @@ mod tests {
             Frn(0xFFFF_0000_0000_0005),
             Frn(u64::MAX),
             Frn(1 << 47),
+            Frn(0x12ab_8000_0000_0300),
+            Frn(0xff00_7fff_ffff_ffff),
         ]);
     }
 }

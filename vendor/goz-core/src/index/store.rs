@@ -107,6 +107,9 @@ impl CompactedNames {
 /// [`RAW_IN_FOLDED`].
 #[derive(Debug, Default)]
 pub(crate) struct NameStore {
+    // After publication the sorted order doubles as the intern index.
+    // Only newly interned, unranked ids still need a hash table.
+    tail_only: bool,
     raw: Vec<u8>,
     folded: Vec<u8>,
     pairs: Vec<NamePair>,
@@ -348,6 +351,31 @@ impl NameStore {
         self.pairs.len()
     }
 
+    pub(crate) fn use_sorted_interning(&mut self) {
+        if !self.unranked.is_empty() {
+            self.merge_unranked();
+        }
+        self.tail_only = true;
+        self.by_bytes = Default::default();
+    }
+
+    fn ranked_match(&self, folded: &[u8], name: &[u8]) -> Option<NameId> {
+        // The existing lower bound skips dead (zeroed) names. Different
+        // spellings can share a folded key, but never a raw name id.
+        let mut from = self.insertion_point(folded);
+        while let Some(pos) = self.first_live_at(from) {
+            let id = self.order[pos];
+            if self.folded_bytes_of(id) != folded {
+                break;
+            }
+            if self.raw_bytes_of(self.pairs[id as usize]) == name {
+                return Some(id);
+            }
+            from = pos + 1;
+        }
+        None
+    }
+
     /// Interns `name`, bumping its refcount (creating it on first sight).
     /// Panics only if `name` exceeds 64 KiB, which no NTFS component can.
     pub(crate) fn intern(&mut self, name: &[u8]) -> NameId {
@@ -361,6 +389,12 @@ impl NameStore {
         }
 
         let folded_bytes = crate::fold::fold(name);
+        if self.tail_only
+            && let Some(id) = self.ranked_match(&folded_bytes, name)
+        {
+            self.refcount[id as usize] += 1;
+            return id;
+        }
         debug_assert!(
             folded_bytes.len() <= u16::MAX as usize,
             "folded name exceeds 64 KiB"
@@ -578,7 +612,11 @@ impl NameStore {
             pairs: Vec::with_capacity(room(live)),
             refcount: Vec::with_capacity(room(live)),
             head: Vec::with_capacity(room(live)),
-            by_bytes: hashbrown::HashTable::with_capacity(live),
+            by_bytes: hashbrown::HashTable::with_capacity(if self.tail_only {
+                self.unranked.len()
+            } else {
+                live
+            }),
             order: Vec::new(),
             unranked: Vec::new(),
             rank_of: Vec::with_capacity(room(live)),
@@ -627,17 +665,23 @@ impl NameStore {
         c.unranked = renumber(&self.unranked);
         {
             let CompactedNames {
+                unranked,
                 raw,
                 folded,
                 pairs,
                 by_bytes,
                 ..
             } = &mut c;
-            for id in 0..pairs.len() as NameId {
+            let add_id = |id: NameId| {
                 let hash = hash_bytes(&raw_bytes_in(pairs, raw, folded, id));
                 by_bytes.insert_unique(hash, id, |&i| {
                     hash_bytes(&raw_bytes_in(pairs, raw, folded, i))
                 });
+            };
+            if self.tail_only {
+                unranked.iter().copied().for_each(add_id);
+            } else {
+                (0..pairs.len() as NameId).for_each(add_id);
             }
         }
         c.rank_of.resize(c.pairs.len(), UNRANKED);
@@ -728,6 +772,9 @@ impl NameStore {
         };
         core::mem::swap(&mut self.order, &mut order);
         self.unranked.clear();
+        if self.tail_only {
+            self.by_bytes.clear();
+        }
         self.dead_ranked = 0;
         self.rerank();
     }
@@ -751,6 +798,9 @@ impl NameStore {
         }
         self.order = self.merged_order();
         self.unranked.clear();
+        if self.tail_only {
+            self.by_bytes.clear();
+        }
         self.dead_ranked = 0;
         self.rerank();
     }
@@ -802,6 +852,9 @@ impl NameStore {
         core::mem::swap(&mut self.order, &mut merge.order);
         core::mem::swap(&mut self.rank_of, &mut merge.rank_of);
         self.unranked.clear();
+        if self.tail_only {
+            self.by_bytes.clear();
+        }
         self.dead_ranked = 0;
         true
     }
@@ -2079,10 +2132,19 @@ mod original_tests {
             &long,
         ];
         let ids: Vec<_> = names.iter().map(|n| s.intern(n)).collect();
+        s.use_sorted_interning();
         s.release(dead);
-        s.build_order();
+        for (&id, &name) in ids.iter().zip(names) {
+            assert_eq!(s.intern(name), id);
+        }
+        let new = s.intern(b"New.TXT");
+        assert_eq!(new, s.intern(b"New.TXT"));
         let mut c = s.plan_compact();
         s.install_compacted(&mut c);
+        assert_eq!(s.intern(b"New.TXT"), c.remap[new as usize]);
+        let mut merge = s.plan_merge().unwrap();
+        assert!(s.install_merge(&mut merge));
+        assert_eq!(s.intern(b"New.TXT"), c.remap[new as usize]);
         for (&old, &expected) in ids.iter().zip(names) {
             let id = c.remap[old as usize];
             assert_eq!(s.raw_bytes(id), expected);
