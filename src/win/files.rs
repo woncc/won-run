@@ -167,7 +167,29 @@ impl App {
                 );
                 let ev = c.get("Files/Mode") == "everything";
                 c.set("everything", "Search", if ev { "1" } else { "0" });
+                let leaving = self.c.get("Files/Mode") == "fast" && c.get("Files/Mode") != "fast";
                 persist(&c)?;
+                if leaving
+                    && matches!(
+                        goz_winfs::service_state(won_run::search::SERVICE),
+                        Ok(goz_winfs::ServiceState::Running)
+                    )
+                {
+                    let text = "同时停止这台电脑的高速索引服务并取消自动启动？这会影响其他使用者。选择“否”仅切换当前启动器。";
+                    if MessageBoxW(
+                        self.h,
+                        w(text).as_ptr(),
+                        w("WonRun").as_ptr(),
+                        MB_YESNO | MB_ICONQUESTION,
+                    ) == IDYES
+                    {
+                        let path = std::env::current_exe()?.with_file_name("WonRunService.exe");
+                        if let Err(e) = shell(&path.to_string_lossy(), "--stop", "", SW_HIDE, true)
+                        {
+                            error(&format!("服务未停止：{e}"))
+                        }
+                    }
+                }
                 self.home();
                 self.reload()?;
                 self.filter(false)?;
@@ -191,10 +213,20 @@ impl App {
                     } else {
                         root.into()
                     };
-                    if MessageBoxW(self.h,w("将备份 WonRun，替换命令和界面偏好。请先退出源程序，仅导入可信目录。保留本机热键、自启和索引设置。").as_ptr(),w("从 ALMRun-rs v0.2.0 导入").as_ptr(),MB_OKCANCEL|MB_ICONINFORMATION)==IDOK{
-                    let next=import_legacy(&src,Path::new("config"),&mut self.db,&self.c)?;
-                    persist(&next)?;self.home();self.reload()?;self.filter(false)?;
-                }
+                    let msg = "将备份 WonRun，替换命令和界面偏好。请先退出源程序，仅导入可信目录。保留本机热键、自启和索引设置。";
+                    if MessageBoxW(
+                        self.h,
+                        w(msg).as_ptr(),
+                        w("从 ALMRun-rs v0.2.0 导入").as_ptr(),
+                        MB_OKCANCEL | MB_ICONINFORMATION,
+                    ) == IDOK
+                    {
+                        let next = import_legacy(&src, Path::new("config"), &mut self.db, &self.c)?;
+                        persist(&next)?;
+                        self.home();
+                        self.reload()?;
+                        self.filter(false)?;
+                    }
                 }
             }
             _ => (),

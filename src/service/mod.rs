@@ -162,8 +162,21 @@ pub fn run() -> Result<()> {
             s.start::<&str>(&[])?;
             return Ok(());
         }
-        if s.query_status()?.current_state != ServiceState::Stopped {
-            s.stop()?;
+        let before = s.query_status()?;
+        if before.current_state != ServiceState::Stopped {
+            // SCM can report STOPPED while Windows still maps the executable.
+            // Wait for this exact process before replacing or removing its image.
+            use std::os::windows::io::OwnedHandle;
+            use windows_sys::Win32::System::Threading::{
+                OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+            };
+            let process = before.process_id.and_then(|pid| {
+                let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+                (h != 0).then(|| unsafe { OwnedHandle::from_raw_handle(h as _) })
+            });
+            if before.current_state != ServiceState::StopPending {
+                s.stop()?;
+            }
             for _ in 0..100 {
                 if s.query_status()?.current_state == ServiceState::Stopped {
                     break;
@@ -174,6 +187,13 @@ pub fn run() -> Result<()> {
                 s.query_status()?.current_state == ServiceState::Stopped,
                 "服务仍在停止"
             );
+            if let Some(p) = process {
+                ensure!(
+                    unsafe { WaitForSingleObject(p.as_raw_handle() as isize, 5000) }
+                        == WAIT_OBJECT_0,
+                    "请等待旧进程退出后重试"
+                );
+            }
         }
         if op == "--stop" {
             s.change_config(&info(ServiceStartType::OnDemand))?;
