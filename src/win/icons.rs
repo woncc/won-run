@@ -103,7 +103,8 @@ unsafe fn run(rx: Receiver<Request>) {
                 let _ = slot.set(icon);
                 PostMessageW(window, WM_APP + 25, 0, 0);
             }
-            let Ok(next) = rx.recv_timeout(Duration::from_millis(750)) else {
+            // Reuse the shell cache across successive keystrokes and short pauses.
+            let Ok(next) = rx.recv_timeout(Duration::from_millis(1600)) else {
                 break;
             };
             request = next;

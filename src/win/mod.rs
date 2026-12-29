@@ -152,25 +152,21 @@ struct App {
 }
 pub unsafe fn start() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if let [mode] = args.as_slice() {
-        match mode.as_str() {
-            icons::MODE => {
-                icons::serve();
-                return Ok(());
-            }
-            update::MODE => {
-                update::probe();
-                return Ok(());
-            }
-            _ => {}
-        }
+    if args == [update::MODE] {
+        update::probe();
+        return Ok(());
     }
-    env_init()?;
-    windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
+    // SHGFI_SMALLICON also depends on the calling process's DPI awareness.
     use windows_sys::Win32::UI::HiDpi::*;
     if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
         SetProcessDPIAware();
     }
+    if args == [icons::MODE] {
+        icons::serve();
+        return Ok(());
+    }
+    env_init()?;
+    windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
     let mutex = CreateMutexW(null(), 1, w("WonRun.Rust.SingleInstance").as_ptr());
     if GetLastError() == ERROR_ALREADY_EXISTS {
         for _ in 0..40 {
