@@ -21,6 +21,7 @@ mod worker;
 use std::sync::Arc;
 mod display;
 mod draw;
+mod icons;
 mod integration;
 mod options;
 mod os;
@@ -150,13 +151,26 @@ struct App {
     history: usize,
 }
 pub unsafe fn start() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [mode] = args.as_slice() {
+        match mode.as_str() {
+            icons::MODE => {
+                icons::serve();
+                return Ok(());
+            }
+            update::MODE => {
+                update::probe();
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     env_init()?;
     windows_sys::Win32::System::Com::CoInitializeEx(null(), 2);
     use windows_sys::Win32::UI::HiDpi::*;
     if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
         SetProcessDPIAware();
     }
-    let args: Vec<_> = std::env::args().skip(1).collect();
     let mutex = CreateMutexW(null(), 1, w("WonRun.Rust.SingleInstance").as_ptr());
     if GetLastError() == ERROR_ALREADY_EXISTS {
         for _ in 0..40 {
@@ -223,7 +237,6 @@ pub unsafe fn start() -> Result<()> {
         }
         db.save(&commands)?;
     }
-    let gdip = draw::init();
     let class = w(CLASS);
     let inst = GetModuleHandleW(null());
     let icon = LoadIconW(inst, 1 as *const u16);
@@ -381,7 +394,7 @@ pub unsafe fn start() -> Result<()> {
         persist(&app.c)?
     }
     DestroyWindow(h);
-    draw::end(gdip);
+    draw::end();
     ReleaseMutex(mutex);
     CloseHandle(mutex);
     Ok(())
@@ -947,6 +960,12 @@ impl App {
                     SetTimer(self.h, 8, 250, None);
                 } else {
                     PostMessageW(self.h, WM_TIMER, 3, 0);
+                }
+            }
+            _ if m == WM_APP + 25 => {
+                let list = self.ctrl(11);
+                if list != 0 {
+                    InvalidateRect(list, null(), 0);
                 }
             }
             _ if m == WM_APP + 24 => self.complete()?,

@@ -2,6 +2,32 @@ use super::*;
 use windows_sys::Win32::Networking::WinInet::*;
 pub(super) const LATEST: &str = "https://github.com/woncc/won-run/releases/latest";
 
+pub(super) const MODE: &str = "--wonrun-check-release";
+
+// Only the fixed GitHub endpoint runs in the short-lived process. Keep the
+// scheduling, version comparison and prompts in the launcher.
+pub(super) unsafe fn probe() {
+    use std::io::Write;
+    if let Some([a, b, c]) = latest() {
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "/woncc/won-run/releases/tag/v{a}.{b}.{c}"
+        );
+    }
+}
+
+unsafe fn check() -> Option<[u32; 3]> {
+    let Ok(output) =
+        std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(MODE).output())
+    else {
+        return latest();
+    };
+    if !output.status.success() {
+        return None;
+    }
+    release_version(std::str::from_utf8(&output.stdout).ok()?.trim())
+}
+
 unsafe fn latest() -> Option<[u32; 3]> {
     let session = InternetOpenW(w("WonRun").as_ptr(), 0, null(), null(), 0);
     if session.is_null() {
@@ -53,7 +79,7 @@ impl App {
         self.update = Some(rx);
         let h = self.h;
         std::thread::spawn(move || {
-            let _ = tx.send(latest());
+            let _ = tx.send(check());
             PostMessageW(h, WM_APP + 23, 0, 0);
         });
     }

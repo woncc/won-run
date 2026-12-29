@@ -1,10 +1,11 @@
 use super::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED};
 thread_local! {
+static GDIP:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
 static DPI:std::cell::Cell<i32>=const{std::cell::Cell::new(96)};
 static SKIN:RefCell<Ini>=RefCell::new(Ini::default());
 static PATHS:RefCell<Vec<String>>=RefCell::new(vec![]);
-static ICONS:RefCell<std::collections::HashMap<String,isize>>=RefCell::new(Default::default());
+static ICONS:RefCell<std::collections::HashMap<String,icons::Entry>>=RefCell::new(Default::default());
 }
 pub fn px(n: i32) -> i32 {
     (n * DPI.get() + 48) / 96
@@ -27,29 +28,15 @@ pub unsafe fn release() {
 }
 pub unsafe fn invalidate_icons(paths: &[std::path::PathBuf]) {
     ICONS.with_borrow_mut(|icons| {
-        icons.retain(|key, h| {
-            if paths
+        icons.retain(|key, _| {
+            !paths
                 .iter()
                 .any(|p| Path::new(prefix(key).0).starts_with(p))
-            {
-                if *h != 0 {
-                    DestroyIcon(*h);
-                }
-                false
-            } else {
-                true
-            }
         })
     })
 }
 pub unsafe fn clear_icons() {
-    ICONS.with_borrow_mut(|icons| {
-        for (_, h) in icons.drain() {
-            if h != 0 {
-                DestroyIcon(h);
-            }
-        }
-    })
+    ICONS.with_borrow_mut(|icons| icons.clear())
 }
 pub fn number(k: &str, d: i32) -> i32 {
     SKIN.with_borrow(|s| s.at("skinvalues", k).parse().unwrap_or(d))
@@ -131,33 +118,17 @@ pub unsafe fn draw(b: isize) -> isize {
     let path = PATHS.with_borrow(|v| v.get(i).cloned().unwrap_or_default());
     let icon = ICONS.with_borrow_mut(|icons| {
         if let Some(icon) = icons.get(&path) {
-            return *icon;
+            return icon.get();
         }
         if icons.len() >= 256
             && let Some(key) = icons.keys().next().cloned()
-            && let Some(icon) = icons.remove(&key)
-            && icon != 0
         {
-            DestroyIcon(icon);
+            icons.remove(&key);
         }
-        *icons.entry(path.clone()).or_insert_with(|| {
-            let mut info: SHFILEINFOW = zeroed();
-            let p = prefix(&path).0;
-            if !p.is_empty()
-                && !p.starts_with("\\\\")
-                && !p.contains("://")
-                && Path::new(p).is_file()
-            {
-                SHGetFileInfoW(
-                    w(p).as_ptr(),
-                    0,
-                    &mut info,
-                    size_of::<SHFILEINFOW>() as u32,
-                    SHGFI_ICON | SHGFI_SMALLICON,
-                );
-            }
-            info.hIcon
-        })
+        icons
+            .entry(path.clone())
+            .or_insert_with(|| icons::Entry::load(&path, GetParent(d.hwndItem)))
+            .get()
     });
     let icon = if icon == 0 {
         DECOR.with_borrow(|x| x.icon)
@@ -232,7 +203,7 @@ impl Drop for Decor {
         }
     }
 }
-pub unsafe fn init() -> usize {
+unsafe fn init() -> usize {
     let mut token = 0;
     let startup = GdiplusStartupInput {
         GdiplusVersion: 1,
@@ -242,7 +213,8 @@ pub unsafe fn init() -> usize {
     GdiplusStartup(&mut token, &startup, null_mut());
     token
 }
-pub unsafe fn end(token: usize) {
+pub unsafe fn end() {
+    let token = GDIP.replace(0);
     if token != 0 {
         GdiplusShutdown(token)
     }
@@ -302,6 +274,12 @@ unsafe fn brush(s: &Ini, id: &str, width: i32, height: i32) -> isize {
     let Some(file) = asset(s.at("skinvalues", id)) else {
         return 0;
     };
+    if GDIP.get() == 0 {
+        GDIP.set(init());
+        if GDIP.get() == 0 {
+            return 0;
+        }
+    }
     let mut image = null_mut();
     if GdipLoadImageFromFile(w(&file.to_string_lossy()).as_ptr(), &mut image) != 0 {
         return 0;
