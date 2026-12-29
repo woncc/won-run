@@ -1,11 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="orange" x1=".25" y1="0" x2=".75" y2="1">
-      <stop stop-color="#ff9228"/>
-      <stop offset=".55" stop-color="#f7640d"/>
-      <stop offset="1" stop-color="#da4004"/>
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="30" fill="url(#orange)"/>
+  <rect width="128" height="128" rx="30" fill="#F2630D"/>
   <path fill="#fff" d="M13 37h19l12 39 13-32h15l10 31 10-25-12-1 33-24-2 40-7-8-17 38H72l-9-28-12 28H35z"/>
 </svg>

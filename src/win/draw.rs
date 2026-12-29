@@ -201,7 +201,9 @@ pub unsafe fn draw(b: isize) -> isize {
         &mut r,
         flags | DT_PATH_ELLIPSIS,
     );
-    SetTextColor(d.hDC, if bg < 0x888888 { 0x7fbaff } else { 0x134598 });
+    if on {
+        SetTextColor(d.hDC, if bg < 0x888888 { 0x7fbaff } else { 0x134598 });
+    }
     DrawTextW(d.hDC, w(source).as_ptr(), -1, &mut tag, flags | DT_RIGHT);
     1
 }

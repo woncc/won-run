@@ -80,37 +80,9 @@ pub unsafe fn paint(h: HWND, print: Option<HDC>) {
                 );
             }
         }
-        let vertices = [
-            TRIVERTEX {
-                x: r.left,
-                y: r.top,
-                Red: 0xff00,
-                Green: 0xe100,
-                Blue: 0xb300,
-                Alpha: 0,
-            },
-            TRIVERTEX {
-                x: r.right,
-                y: r.bottom,
-                Red: 0xff00,
-                Green: 0x8300,
-                Blue: 0x2800,
-                Alpha: 0,
-            },
-        ];
-        let fill = GRADIENT_RECT {
-            UpperLeft: 0,
-            LowerRight: 1,
-        };
-        if GdiGradientFill(
-            dc,
-            vertices.as_ptr(),
-            2,
-            (&fill as *const GRADIENT_RECT).cast(),
-            1,
-            GRADIENT_FILL_RECT_H,
-        ) != 0
-        {
+        let dark = THEME.get().1 < 0x888888;
+        SetDCBrushColor(dc, if dark { 0x27282d } else { 0xe3f0ff });
+        if FillRect(dc, &r, GetStockObject(DC_BRUSH)) != 0 {
             let dpi = GetDpiForWindow(h);
             let size = GetSystemMetricsForDpi(SM_CYSMICON, dpi).min(r.bottom - r.top);
             let pad = ((r.bottom - r.top - size) / 2).max(1);
@@ -141,7 +113,7 @@ pub unsafe fn paint(h: HWND, print: Option<HDC>) {
             };
             let old = if font != 0 { SelectObject(dc, font) } else { 0 };
             SetBkMode(dc, TRANSPARENT as i32);
-            SetTextColor(dc, 0x0e2138);
+            SetTextColor(dc, if dark { 0xf3f5fc } else { 0x1b2637 });
             let mut title = [0u16; 128];
             let n = GetWindowTextW(h, title.as_mut_ptr(), title.len() as i32);
             r.left += size + pad * 2;
