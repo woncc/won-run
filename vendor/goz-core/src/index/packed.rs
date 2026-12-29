@@ -73,87 +73,139 @@ struct Block {
     // Metadata and payload share one allocation. All-default blocks need none.
     data: Vec<u8>,
 }
-const HEADER: usize = ROWS / 2 + 2 * (ROWS / GROUP);
-fn width(v: u64) -> usize {
-    8 - v.leading_zeros() as usize / 8
+// A group uses a presence mask plus one bit width for nonzero values.
+// The widths are local to 16 rows so a large value cannot widen a column.
+// The offset in bytes makes random access independent of preceding groups.
+const GROUPS: usize = ROWS / GROUP;
+const HEADER: usize = GROUPS * 5;
+const END_PAD: usize = 8;
+fn bits(v: u64) -> usize {
+    64 - v.leading_zeros() as usize
 }
+
+fn put_word(bytes: &mut [u8], bit: usize, width: usize, value: u64) {
+    let pos = bit / 8;
+    let shift = bit % 8;
+    let len = (width + shift).div_ceil(8);
+    let mut word = [0u8; 16];
+    word[..len].copy_from_slice(&bytes[pos..pos + len]);
+    let mask = ((1u128 << width) - 1) << shift;
+    let updated = (u128::from_le_bytes(word) & !mask) | ((value as u128) << shift);
+    bytes[pos..pos + len].copy_from_slice(&updated.to_le_bytes()[..len]);
+}
+
 impl Block {
     fn pack<T: Value>(values: &[T], base: usize) -> Self {
-        let mut bytes = [0u8; HEADER + ROWS * 8];
+        let mut buf = [0; HEADER + ROWS * 8 + END_PAD];
         let mut end = HEADER;
-        for (j, &v) in values.iter().enumerate() {
-            if j % GROUP == 0 {
-                let at = ROWS / 2 + 2 * (j / GROUP);
-                bytes[at..at + 2].copy_from_slice(&(end as u16).to_le_bytes());
+        for (g, chunk) in values.chunks_exact(GROUP).enumerate() {
+            let mut group = [0; GROUP];
+            for (j, &v) in chunk.iter().enumerate() {
+                group[j] = v.encode(base + g * GROUP + j);
             }
-            let code = v.encode(base + j);
-            let len = width(code);
-            bytes[j / 2] |= (len as u8) << ((j % 2) * 4);
-            bytes[end..end + len].copy_from_slice(&code.to_le_bytes()[..len]);
+            let (mask, width, len) = Self::write_group(&mut buf[end..], &group);
+            Self::header(&mut buf, g, end, mask, width);
             end += len;
         }
         if end == HEADER {
             Self::default()
         } else {
             Self {
-                data: bytes[..end].to_vec(),
+                data: buf[..end + END_PAD].to_vec(),
             }
         }
     }
-    // Prefix sum of the preceding 0..15 lengths (each 0..8), in one word.
-    fn location(&self, j: usize) -> (usize, usize) {
-        let g = j / GROUP;
-        let i = g * 8;
-        let word = u64::from_le_bytes(self.data[i..i + 8].try_into().unwrap());
-        let shift = (j % GROUP) * 4;
-        let prev = word & ((1u64 << shift) - 1);
-        let mask = 0x0f0f0f0f0f0f0f0fu64;
-        let sums = (prev & mask) + ((prev >> 4) & mask);
-        let offset = sums.wrapping_mul(0x0101010101010101) >> 56;
-        let k = ROWS / 2 + 2 * g;
-        let start = u16::from_le_bytes([self.data[k], self.data[k + 1]]);
+    fn header(data: &mut [u8], g: usize, start: usize, mask: u16, width: usize) {
+        let p = g * 5;
+        data[p..p + 2].copy_from_slice(&(start as u16).to_le_bytes());
+        data[p + 2..p + 4].copy_from_slice(&mask.to_le_bytes());
+        data[p + 4] = width as u8;
+    }
+    fn write_group(buf: &mut [u8], values: &[u64; GROUP]) -> (u16, usize, usize) {
+        let width = bits(values.iter().copied().fold(0, |a, b| a | b));
+        let mut mask = 0u16;
+        let mut end = 0;
+        for (i, &value) in values.iter().enumerate() {
+            if value != 0 {
+                mask |= 1 << i;
+                put_word(buf, end, width, value);
+                end += width;
+            }
+        }
+        (mask, width, end.div_ceil(8))
+    }
+    fn location(&self, g: usize) -> (usize, u16, usize) {
+        let p = g * 5;
+        let b = &self.data[p..p + 5];
         (
-            start as usize + offset as usize,
-            ((word >> shift) & 15) as usize,
+            u16::from_le_bytes([b[0], b[1]]) as usize,
+            u16::from_le_bytes([b[2], b[3]]),
+            b[4] as usize,
         )
     }
+    #[inline]
     fn get(&self, j: usize) -> u64 {
         if self.data.is_empty() {
             return 0;
         }
-        let (start, n) = self.location(j);
-        let mut v = [0; 8];
-        v[..n].copy_from_slice(&self.data[start..start + n]);
-        u64::from_le_bytes(v)
+        let (start, mask, width) = self.location(j / GROUP);
+        let flag = 1u16 << (j % GROUP);
+        if mask & flag == 0 {
+            return 0;
+        }
+        let bit = (mask & (flag - 1)).count_ones() as usize * width;
+        let pos = start + bit / 8;
+        let shift = bit % 8;
+        // Eight trailing bytes make the last unaligned word safe to read.
+        let mut v = u64::from_le_bytes(self.data[pos..pos + 8].try_into().unwrap()) >> shift;
+        if shift + width > 64 {
+            v |= (self.data[pos + 8] as u64) << (64 - shift);
+        }
+        v & (u64::MAX >> (64 - width))
     }
     fn set(&mut self, j: usize, v: u64) {
         if self.data.is_empty() {
             if v == 0 {
                 return;
             }
-            self.data.resize(HEADER, 0);
-            for off in self.data[ROWS / 2..].chunks_exact_mut(2) {
-                off.copy_from_slice(&(HEADER as u16).to_le_bytes());
+            self.data.resize(HEADER + END_PAD, 0);
+            for g in 0..GROUPS {
+                Self::header(&mut self.data, g, HEADER, 0, 0);
             }
         }
-        let (start, old) = self.location(j);
-        let new = width(v);
+        let g = j / GROUP;
+        let (start, mask, width) = self.location(g);
+        let flag = 1u16 << (j % GROUP);
+        if mask & flag == 0 && v == 0 {
+            return;
+        }
+        if mask & flag != 0 && bits(v) <= width {
+            let bit = (mask & (flag - 1)).count_ones() as usize * width;
+            put_word(&mut self.data[start..], bit, width, v);
+            return;
+        }
+        let old = (mask.count_ones() as usize * width).div_ceil(8);
+        let mut values = std::array::from_fn(|i| self.get(g * GROUP + i));
+        values[j % GROUP] = v;
+        let mut buf = [0; GROUP * 8];
+        let (new_mask, new_width, new) = Self::write_group(&mut buf, &values);
         if old != new {
             let len = self.data.len();
             if new > old {
-                self.data.reserve_exact(32);
+                if self.data.capacity() < len + new - old {
+                    self.data.reserve_exact((new - old).max(16));
+                }
                 self.data.resize(len + new - old, 0);
             }
             self.data.copy_within(start + old..len, start + new);
             self.data.truncate(len + new - old);
-            let shift = (j % 2) * 4;
-            self.data[j / 2] = (self.data[j / 2] & !(15 << shift)) | ((new as u8) << shift);
-            for off in self.data[ROWS / 2 + 2 * (1 + j / GROUP)..HEADER].chunks_exact_mut(2) {
-                let n = u16::from_le_bytes([off[0], off[1]]) as usize;
-                off.copy_from_slice(&((n + new - old) as u16).to_le_bytes());
+            for k in g + 1..GROUPS {
+                let (off, m, w) = self.location(k);
+                Self::header(&mut self.data, k, off + new - old, m, w);
             }
         }
-        self.data[start..start + new].copy_from_slice(&v.to_le_bytes()[..new]);
+        Self::header(&mut self.data, g, start, new_mask, new_width);
+        self.data[start..start + new].copy_from_slice(&buf[..new]);
     }
 }
 

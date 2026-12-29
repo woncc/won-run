@@ -85,6 +85,7 @@ pub(super) enum CNode<'a> {
     /// The name, in `form`, holds the needle.
     Name {
         finder: memmem::Finder<'a>,
+        case_filter: Option<Box<memmem::Finder<'static>>>,
         form: Form,
     },
     /// A text term with anchors or skips, or on a target that is neither
@@ -361,6 +362,9 @@ fn compile_leaf<'a>(leaf: &'a Leaf, volume: &Volume) -> CNode<'a> {
             match target {
                 Target::Name if plain => CNode::Name {
                     finder: memmem::Finder::new(needle),
+                    case_filter: (form == Form::Raw && needle.is_ascii()).then(|| {
+                        Box::new(memmem::Finder::new(&needle.to_ascii_lowercase()).into_owned())
+                    }),
                     form,
                 },
                 Target::FullPath if plain => {
@@ -794,6 +798,7 @@ impl<'a> CNode<'a> {
             CNode::Name {
                 finder,
                 form: Form::Folded,
+                ..
             } => Some(vec![finder.needle().to_vec()]),
             // The stem and the extension are parts of the name.
             CNode::Text {
@@ -869,7 +874,22 @@ impl<'a> CNode<'a> {
             CNode::And(items) => items.iter().all(|c| c.eval(s)),
             CNode::Or(items) => items.iter().any(|c| c.eval(s)),
             CNode::Not(inner) => !inner.eval(s),
-            CNode::Name { finder, form } => finder.find(s.name(*form)).is_some(),
+            CNode::Name {
+                finder,
+                case_filter,
+                form,
+            } => {
+                // A mask exists only for reversible ASCII. Other spellings
+                // (including Unicode) are tested unchanged. Never accept a
+                // candidate without the original case-sensitive comparison.
+                if let Some(filter) = case_filter
+                    && s.index.name_pairs()[s.id as usize].raw.len == 0
+                    && filter.find(s.index.name_folded(s.id)).is_none()
+                {
+                    return false;
+                }
+                finder.find(s.name(*form)).is_some()
+            }
             CNode::Text {
                 target,
                 matcher,

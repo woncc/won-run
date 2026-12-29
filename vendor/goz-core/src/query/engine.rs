@@ -80,6 +80,7 @@ pub struct RefOutcome {
 pub struct CompiledQuery<'a> {
     budget: &'a Budget<'a>,
     name_finders: Vec<memmem::Finder<'a>>,
+    case_filter: Option<Box<memmem::Finder<'static>>>,
     /// The path terms the mount prefix does not already hold. One it holds
     /// is in every full path on the volume, so `C:\ report` tests names only.
     path_finders: Vec<memmem::Finder<'a>>,
@@ -361,6 +362,12 @@ impl<'a> CompiledQuery<'a> {
                 .as_ref()
                 .map(|values| ExtMatcher::new(values, Form::Folded)),
             budget,
+            case_filter: parsed
+                .name_terms
+                .iter()
+                .filter(|n| parsed.match_case && n.is_ascii())
+                .max_by_key(|n| n.len())
+                .map(|n| Box::new(memmem::Finder::new(&n.to_ascii_lowercase()).into_owned())),
             name_finders: parsed
                 .name_terms
                 .iter()
@@ -852,6 +859,12 @@ fn name_matches_as<const EXTRA: bool>(
     scratch: &mut Scratch,
 ) -> bool {
     let hay = if parsed.match_case {
+        if let Some(filter) = &compiled.case_filter
+            && index.name_pairs()[id as usize].raw.len == 0
+            && filter.find(index.name_folded(id)).is_none()
+        {
+            return false;
+        }
         index.name_raw(id)
     } else {
         index.name_folded(id).into()

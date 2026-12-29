@@ -70,7 +70,9 @@ pub(crate) struct CompactedNames {
     raw: Vec<u8>,
     folded: Vec<u8>,
     pairs: Vec<NamePair>,
-    refcount: Vec<u32>,
+    refcount: Vec<u8>,
+    // 255 marks names with an exact, full-width count in this sparse map.
+    frequent: std::collections::HashMap<NameId, u32>,
     head: Vec<EntryIdx>,
     by_bytes: hashbrown::HashTable<NameId>,
     order: Vec<NameId>,
@@ -114,7 +116,9 @@ pub(crate) struct NameStore {
     folded: Vec<u8>,
     pairs: Vec<NamePair>,
     /// Live references per name; 0 = dead, awaiting compaction.
-    refcount: Vec<u32>,
+    refcount: Vec<u8>,
+    // 255 marks names with an exact, full-width count in this sparse map.
+    frequent: std::collections::HashMap<NameId, u32>,
     /// Head of the same-name entry chain (see `EntryTable::next_same`).
     head: Vec<EntryIdx>,
     /// One bit per id, set when a folder takes the name: a name whose bit is
@@ -161,7 +165,7 @@ pub(crate) struct NameRoom {
     raw: Option<Vec<u8>>,
     folded: Option<Vec<u8>>,
     pairs: Option<Vec<NamePair>>,
-    refcount: Option<Vec<u32>>,
+    refcount: Option<Vec<u8>>,
     head: Option<Vec<EntryIdx>>,
     rank_of: Option<Vec<u32>>,
     folder_bearer: Option<Vec<u64>>,
@@ -307,9 +311,12 @@ fn original<'a>(pair: NamePair, raw: &'a [u8], folded: &'a [u8]) -> std::borrow:
         return Cow::Borrowed(bytes);
     }
     let mut name = text.to_vec();
-    for (i, c) in name.iter_mut().enumerate() {
-        if bytes[i / 8] & (1 << (i % 8)) != 0 {
-            c.make_ascii_uppercase();
+    // Sparse uppercase letters: only visit the set bits in each mask.
+    for (chunk, &mask) in name.chunks_mut(8).zip(bytes) {
+        let mut remaining = mask;
+        while remaining != 0 {
+            chunk[remaining.trailing_zeros() as usize].make_ascii_uppercase();
+            remaining &= remaining - 1;
         }
     }
     Cow::Owned(name)
@@ -320,7 +327,7 @@ fn original<'a>(pair: NamePair, raw: &'a [u8], folded: &'a [u8]) -> std::borrow:
 /// nothing.
 fn rank_into(
     order: &[NameId],
-    refcount: &[u32],
+    refcount: &[u8],
     pairs: &[NamePair],
     folded: &[u8],
     rank_of: &mut [u32],
@@ -384,7 +391,7 @@ impl NameStore {
         if let Some(&id) = self.by_bytes.find(hash, |&id| {
             self.raw_bytes_of(self.pairs[id as usize]) == name
         }) {
-            self.refcount[id as usize] += 1;
+            self.retain_name(id);
             return id;
         }
 
@@ -392,7 +399,7 @@ impl NameStore {
         if self.tail_only
             && let Some(id) = self.ranked_match(&folded_bytes, name)
         {
-            self.refcount[id as usize] += 1;
+            self.retain_name(id);
             return id;
         }
         debug_assert!(
@@ -547,6 +554,14 @@ impl NameStore {
     pub(crate) fn release(&mut self, id: NameId) {
         let i = id as usize;
         debug_assert!(self.refcount[i] > 0, "release of a dead name");
+        if self.refcount[i] == u8::MAX {
+            let n = self.frequent.get_mut(&id).unwrap();
+            if *n > u8::MAX as u32 {
+                *n -= 1;
+                return;
+            }
+            self.frequent.remove(&id);
+        }
         self.refcount[i] -= 1;
         if self.refcount[i] > 0 {
             return;
@@ -611,6 +626,7 @@ impl NameStore {
             folded: Vec::with_capacity(room(folded_bytes)),
             pairs: Vec::with_capacity(room(live)),
             refcount: Vec::with_capacity(room(live)),
+            frequent: std::collections::HashMap::with_capacity(self.frequent.len()),
             head: Vec::with_capacity(room(live)),
             by_bytes: hashbrown::HashTable::with_capacity(if self.tail_only {
                 self.unranked.len()
@@ -647,6 +663,9 @@ impl NameStore {
             c.remap[i] = c.pairs.len() as NameId;
             c.pairs.push(NamePair { raw, folded });
             c.refcount.push(rc);
+            if rc == u8::MAX {
+                c.frequent.insert(c.remap[i], self.frequent[&(i as NameId)]);
+            }
             c.head.push(self.head[i]);
         }
         // The intern table, the order and the ranks over the new ids. The
@@ -705,6 +724,7 @@ impl NameStore {
         core::mem::swap(&mut self.folded, &mut c.folded);
         core::mem::swap(&mut self.pairs, &mut c.pairs);
         core::mem::swap(&mut self.refcount, &mut c.refcount);
+        core::mem::swap(&mut self.frequent, &mut c.frequent);
         core::mem::swap(&mut self.head, &mut c.head);
         core::mem::swap(&mut self.by_bytes, &mut c.by_bytes);
         core::mem::swap(&mut self.order, &mut c.order);
@@ -744,7 +764,23 @@ impl NameStore {
 
     #[inline]
     pub(crate) fn refcount(&self, id: NameId) -> u32 {
-        self.refcount[id as usize]
+        let count = self.refcount[id as usize];
+        if count == u8::MAX {
+            self.frequent[&id]
+        } else {
+            count as u32
+        }
+    }
+    fn retain_name(&mut self, id: NameId) {
+        let n = &mut self.refcount[id as usize];
+        if *n == u8::MAX {
+            *self.frequent.get_mut(&id).unwrap() += 1;
+        } else {
+            *n += 1;
+            if *n == u8::MAX {
+                self.frequent.insert(id, u8::MAX as u32);
+            }
+        }
     }
 
     /// Sorts every live id into the name order and ranks it: the one full
@@ -1021,7 +1057,7 @@ impl NameStore {
             ("names raw", ComponentBytes::of_vec(&self.raw)),
             ("names folded", ComponentBytes::of_vec(&self.folded)),
             ("name pairs", ComponentBytes::of_vec(&self.pairs)),
-            ("name refcount", ComponentBytes::of_vec(&self.refcount)),
+            ("name refcount", self.ref_mem()),
             ("name head", ComponentBytes::of_vec(&self.head)),
             ("name order", ComponentBytes::of_vec(&self.order)),
             ("name rank_of", ComponentBytes::of_vec(&self.rank_of)),
@@ -1032,6 +1068,14 @@ impl NameStore {
             ),
             ("name intern table", self.intern_mem()),
         ]
+    }
+
+    fn ref_mem(&self) -> ComponentBytes {
+        ComponentBytes::of_vec(&self.refcount)
+            + ComponentBytes {
+                used: self.frequent.len() as u64 * 9,
+                allocated: self.frequent.capacity() as u64 * 9,
+            }
     }
 
     fn intern_mem(&self) -> ComponentBytes {
@@ -1054,7 +1098,7 @@ impl NameStore {
     /// Per-name table bytes (pairs + refcounts + chain heads + intern table).
     pub(crate) fn tables_mem(&self) -> ComponentBytes {
         ComponentBytes::of_vec(&self.pairs)
-            + ComponentBytes::of_vec(&self.refcount)
+            + self.ref_mem()
             + ComponentBytes::of_vec(&self.head)
             + ComponentBytes::of_vec(&self.order)
             + ComponentBytes::of_vec(&self.rank_of)
@@ -2137,11 +2181,20 @@ mod original_tests {
         for (&id, &name) in ids.iter().zip(names) {
             assert_eq!(s.intern(name), id);
         }
+        for _ in 0..300 {
+            s.intern(b"readme.txt");
+        }
         let new = s.intern(b"New.TXT");
         assert_eq!(new, s.intern(b"New.TXT"));
         let mut c = s.plan_compact();
         s.install_compacted(&mut c);
         assert_eq!(s.intern(b"New.TXT"), c.remap[new as usize]);
+        let common = c.remap[ids[3] as usize];
+        assert_eq!(s.refcount(common), 302);
+        for _ in 0..300 {
+            s.release(common);
+        }
+        assert_eq!(s.refcount(common), 2);
         let mut merge = s.plan_merge().unwrap();
         assert!(s.install_merge(&mut merge));
         assert_eq!(s.intern(b"New.TXT"), c.remap[new as usize]);
