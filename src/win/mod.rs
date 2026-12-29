@@ -15,6 +15,7 @@ use windows_sys::Win32::{
 };
 use won_run::model::*;
 mod abi;
+mod caption;
 mod files;
 mod local;
 mod worker;
@@ -50,6 +51,17 @@ unsafe extern "system" fn proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
     let mut data = vec![];
     let mut id = a;
     match m {
+        WM_NCPAINT | WM_NCACTIVATE | WM_SETTEXT | WM_SETICON | WM_PRINT => {
+            let result = DefWindowProcW(h, m, a, b);
+            if m == WM_PRINT {
+                if b & PRF_NONCLIENT as isize != 0 {
+                    caption::paint(h, Some(a as HDC));
+                }
+            } else if m != WM_NCACTIVATE || b != -1 {
+                caption::paint(h, None);
+            }
+            return result;
+        }
         WM_DPICHANGED if b != 0 => {
             let r = &*(b as *const RECT);
             for n in [r.left, r.top, r.right, r.bottom] {
