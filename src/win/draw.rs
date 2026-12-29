@@ -13,6 +13,23 @@ pub fn px(n: i32) -> i32 {
 pub fn scale(n: i32) -> bool {
     DPI.replace(n) != n
 }
+pub const PATH_HEIGHT: i32 = 54;
+pub fn adaptive() -> bool {
+    SKIN.with_borrow(|s| {
+        s.at("skinvalues", "resultlayout")
+            .eq_ignore_ascii_case("auto")
+    })
+}
+pub fn path_row(item: &Item) -> bool {
+    item.from_everything && !item.path.starts_with("https://") && !item.path.starts_with("http://")
+}
+pub fn item_height(item: &Item) -> i32 {
+    if path_row(item) {
+        px(PATH_HEIGHT)
+    } else {
+        row()
+    }
+}
 pub fn row() -> i32 {
     px(number("listrowheight", 34).clamp(22, 90))
 }
@@ -109,10 +126,15 @@ pub unsafe fn draw(b: isize) -> isize {
     });
     let (compact, stacked) = SKIN.with_borrow(|s| {
         let layout = s.at("skinvalues", "resultlayout");
-        (
-            layout.eq_ignore_ascii_case("compact"),
-            layout.eq_ignore_ascii_case("paths") && r.bottom - r.top >= px(48),
-        )
+        if layout.eq_ignore_ascii_case("auto") {
+            let path = r.bottom - r.top >= px(48);
+            (!path, path)
+        } else {
+            (
+                layout.eq_ignore_ascii_case("compact"),
+                layout.eq_ignore_ascii_case("paths") && r.bottom - r.top >= px(48),
+            )
+        }
     });
     let mut index = r;
     index.left = if compact {

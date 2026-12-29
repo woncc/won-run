@@ -140,7 +140,14 @@ impl App {
                 DeleteObject(old);
             }
             if self.ctrl(10) != 0 {
-                SendMessageW(self.ctrl(11), LB_SETITEMHEIGHT, 0, draw::row() as isize);
+                let list = self.ctrl(11);
+                if draw::adaptive() {
+                    for (i, item) in self.hits.iter().enumerate() {
+                        SendMessageW(list, LB_SETITEMHEIGHT, i, draw::item_height(item) as isize);
+                    }
+                } else {
+                    SendMessageW(list, LB_SETITEMHEIGHT, 0, draw::row() as isize);
+                }
                 draw::setup(self.ctrl(10), draw::px(width - 45), draw::px(height - 192));
             }
         }

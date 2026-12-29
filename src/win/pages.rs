@@ -30,7 +30,9 @@ impl App {
                     .unwrap_or_default(),
             )
         } else {
-            Ini::default()
+            Ini::parse(
+                "[SkinValues]\nResultLayout=auto\nListItems=6\nListRowHeight=29\nListFontSize=15\nFontSize=20",
+            )
         };
         skin.set("skinvalues", "indexfrom0to9", self.c.get("IndexFrom0to9"));
         let mut light = u32::from(!self.c.on("DarkMode"));
@@ -157,9 +159,7 @@ impl App {
         self.begin(0, "WonRun", 462);
         self.query.clear();
         let width = draw::number("minimumwidth", 700).clamp(700, GetSystemMetrics(0).max(700));
-        let height = (draw::number("listitems", 8).clamp(1, 50)
-            * draw::number("listrowheight", 34).clamp(22, 90))
-        .min((GetSystemMetrics(1) - 215).max(50));
+        let height = Self::results_height(false);
         self.dim = (width, height + 192);
         self.fit(false, None);
         self.add(
@@ -181,6 +181,11 @@ impl App {
         SendMessageW(self.ctrl(10), 0x00d3, 1, draw::px(8) as isize);
         self.button(13, "运行", width - 115, 12, 82);
         draw::setup(self.ctrl(10), draw::px(width - 45), draw::px(height));
+        let owner_draw = if draw::adaptive() {
+            LBS_OWNERDRAWVARIABLE
+        } else {
+            LBS_OWNERDRAWFIXED
+        };
         self.add(
             11,
             "LISTBOX",
@@ -189,8 +194,7 @@ impl App {
             56,
             width - 45,
             height,
-            WS_VSCROLL
-                | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32,
+            WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | owner_draw | LBS_HASSTRINGS) as u32,
         );
         self.add(
             12,
@@ -224,10 +228,50 @@ impl App {
             self.english(true)
         }
     }
-    pub(super) unsafe fn render(&self) {
+    unsafe fn results_height(files: bool) -> i32 {
+        let height = if files {
+            5 * draw::PATH_HEIGHT
+        } else {
+            draw::number("listitems", 8).clamp(1, 50)
+                * draw::number("listrowheight", 34).clamp(22, 90)
+        };
+        height.min((GetSystemMetrics(1) - 215).max(50))
+    }
+    // Keep the input and list alive across keystrokes. An asynchronous file
+    // batch must not change the frame when a local command is already first.
+    unsafe fn fit_results(&mut self) {
+        use won_run::search::{Scope, split_query};
+        let files = matches!(split_query(&self.query).0, Scope::Files | Scope::Dirs)
+            || self.hits.first().is_some_and(draw::path_row);
+        let height = Self::results_height(files);
+        let delta = height + 192 - self.dim.1;
+        if delta == 0 {
+            return;
+        }
+        self.dim.1 += delta;
+        let list = self.ctrl(11);
+        for (&child, rect) in self.controls.iter().zip(&mut self.layout) {
+            if child == list {
+                rect.3 = height;
+            } else if rect.1 > 56 {
+                rect.1 += delta;
+            }
+        }
+        self.fit(false, None);
+        for (&child, &(x, y, w, h)) in self.controls.iter().zip(&self.layout) {
+            if y >= 56 {
+                MoveWindow(child, draw::px(x), draw::px(y), draw::px(w), draw::px(h), 1);
+            }
+        }
+    }
+    pub(super) unsafe fn render(&mut self) {
         self.render_from(0)
     }
-    pub(super) unsafe fn render_from(&self, start: usize) {
+    pub(super) unsafe fn render_from(&mut self, start: usize) {
+        let adaptive = draw::adaptive();
+        if adaptive && start == 0 {
+            self.fit_results();
+        }
         let list = self.ctrl(11);
         let selected = SendMessageW(list, LB_GETCURSEL, 0, 0);
         let top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
@@ -273,7 +317,15 @@ impl App {
                 detail.replace('\t', " "),
                 kind
             );
-            SendMessageW(list, LB_ADDSTRING, 0, w(&s).as_ptr() as isize);
+            let index = SendMessageW(list, LB_ADDSTRING, 0, w(&s).as_ptr() as isize);
+            if adaptive && index >= 0 && draw::path_row(x) {
+                SendMessageW(
+                    list,
+                    LB_SETITEMHEIGHT,
+                    index as usize,
+                    draw::item_height(x) as isize,
+                );
+            }
         }
         SendMessageW(
             list,
