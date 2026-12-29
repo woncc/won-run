@@ -315,7 +315,9 @@ pub unsafe fn start() -> Result<()> {
             SWP_NOSIZE | SWP_NOZORDER,
         );
     }
-    if !app.c.on("HideOnStart") || (!app.tray && !app.keys.contains(&1)) {
+    if (!app.c.on("HideOnStart") && !args.iter().any(|a| a == "-min"))
+        || (!app.tray && !app.keys.contains(&1))
+    {
         app.show(true)
     }
     app.args(args)?;
@@ -718,7 +720,7 @@ impl App {
             set(self.ctrl(10), "");
             self.filter(false)?
         }
-        if self.c.on("HideOnStart") && IsWindowVisible(self.h) != 0 {
+        if IsWindowVisible(self.h) != 0 {
             self.show(false)
         }
         self.lua.hook("onRun");

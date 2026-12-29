@@ -95,16 +95,31 @@ fn load(path: &Path, j: JournalInfo, count: u64) -> Result<(VolumeIndex, i64)> {
     ensure!(hash.finalize().to_le_bytes() == crc);
     Ok((idx, cursor))
 }
-fn apply(db: &mut Catalog, h: &VolumeHandle, buf: &[u8]) -> Result<i64> {
+#[derive(Default)]
+struct Pending {
+    stats: std::collections::HashSet<goz_core::types::Frn>,
+    links: std::collections::HashSet<goz_core::types::Frn>,
+}
+fn apply(db: &mut Catalog, h: &VolumeHandle, buf: &[u8], pending: &mut Pending) -> Result<i64> {
     let batch = walk_journal_buffer(buf)?;
     if !batch.records.is_empty() {
         let actions = db.apply(&batch.records);
-        for frn in actions.needs_stat {
-            if let Ok(Some(s)) = stat_file(h, frn.0) {
-                db.index.set_stat(frn, s.size, s.mtime_ft)
+        pending.stats.extend(actions.needs_stat);
+        pending.links.extend(actions.needs_link_reconcile);
+        pending.stats.retain(|&frn| {
+            if db.index.head_of(frn).is_none() {
+                return false;
             }
-        }
-        for frn in actions.needs_link_reconcile {
+            if let Ok(Some(s)) = stat_file(h, frn.0) {
+                db.index.set_stat(frn, s.size, s.mtime_ft);
+                return false;
+            }
+            true
+        });
+        pending.links.retain(|&frn| {
+            if db.index.head_of(frn).is_none() {
+                return false;
+            }
             if let Ok(Some(paths)) = link_paths(h, frn.0) {
                 let targets: Option<Vec<_>> = paths
                     .iter()
@@ -121,10 +136,12 @@ fn apply(db: &mut Catalog, h: &VolumeHandle, buf: &[u8]) -> Result<i64> {
                 if let Some(links) = targets
                     && !links.is_empty()
                 {
-                    db.index.reconcile_links(frn, &links)
+                    db.index.reconcile_links(frn, &links);
+                    return false;
                 }
             }
-        }
+            true
+        });
     }
     Ok(batch.next_usn)
 }
@@ -160,16 +177,23 @@ fn run(v: &VolumeInfo, root: &str, slot: &Slot) -> Result<()> {
     let mut db = Catalog::new(index, root.into());
     db.restored = restored;
     let mut batches = 0;
+    let mut pending = Pending::default();
+    let original_cursor = cursor;
     loop {
         let n = read_usn_journal(&h, cursor, j.journal_id, u32::MAX, 0, &mut buf)?;
         if n <= 8 {
             break;
         }
-        cursor = apply(&mut db, &h, &buf[..n])?;
+        cursor = apply(&mut db, &h, &buf[..n], &mut pending)?;
         batches += 1;
     }
     if !restored || batches > 4 {
-        save(&path, &db, j.journal_id, cursor)?
+        let checkpoint = if pending.stats.is_empty() && pending.links.is_empty() {
+            cursor
+        } else {
+            original_cursor
+        };
+        save(&path, &db, j.journal_id, checkpoint)?
     }
     db.bytes = fs::metadata(&path)?.len();
     *slot.write().unwrap() = Ok(db);
@@ -179,7 +203,7 @@ fn run(v: &VolumeInfo, root: &str, slot: &Slot) -> Result<()> {
         // Wait in NTFS, without an idle polling loop.
         let n = read_usn_journal(&h, cursor, j.journal_id, u32::MAX, 1, &mut buf)?;
         let mut state = slot.write().unwrap();
-        cursor = apply(state.as_mut().unwrap(), &h, &buf[..n])?;
+        cursor = apply(state.as_mut().unwrap(), &h, &buf[..n], &mut pending)?;
     }
 }
 pub fn watch(v: VolumeInfo, root: String, slot: Slot) {

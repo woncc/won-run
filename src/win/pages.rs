@@ -71,7 +71,7 @@ impl App {
             let size = skin
                 .at("skinvalues", "listfontsize")
                 .parse::<i32>()
-                .unwrap_or(18)
+                .unwrap_or(16)
                 .clamp(12, 24);
             self.font = CreateFontW(
                 -draw::px(size),
@@ -192,7 +192,16 @@ impl App {
             WS_VSCROLL
                 | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32,
         );
-        self.label(12, "", 12, height + 65, width - 45);
+        self.add(
+            12,
+            "STATIC",
+            "",
+            12,
+            height + 65,
+            width - 45,
+            26,
+            0x80 | 0x8000,
+        );
         self.buttons(
             height + 98,
             &[
@@ -228,13 +237,41 @@ impl App {
         }
         draw::paths(&self.hits);
         for x in &self.hits[start..] {
+            let kind = if x.from_everything {
+                if x.name.starts_with("[E] ") {
+                    "外部"
+                } else if self.c.get("Files/Mode") == "fast" {
+                    "文件"
+                } else {
+                    "目录"
+                }
+            } else if !x.plugin.is_empty() {
+                "插件"
+            } else if x.lua != 0 || x.id < 0 {
+                "Lua"
+            } else if x.indexed {
+                "应用"
+            } else {
+                "命令"
+            };
+            let detail = if !x.alias.is_empty() || !x.key.is_empty() {
+                format!("{}    {}", x.alias, x.key)
+            } else if x.from_everything {
+                Path::new(&x.path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            } else if !x.desc.is_empty() {
+                x.desc.clone()
+            } else {
+                x.path.clone()
+            };
             let s = format!(
-                "{}{}    {}    {}    {}",
+                "{}{}\t{}\t{}",
                 if x.pinned { "★ " } else { "" },
-                x.name,
-                x.alias,
-                x.key,
-                x.desc
+                x.name.replace('\t', " "),
+                detail.replace('\t', " "),
+                kind
             );
             SendMessageW(list, LB_ADDSTRING, 0, w(&s).as_ptr() as isize);
         }
@@ -687,7 +724,7 @@ impl App {
                 }
             }
             73 => integration::shortcut()?,
-            330..=346 => self.file_action(id)?,
+            330..=347 => self.file_action(id)?,
             62 => shell(update::LATEST, "", "", SW_SHOW, false)?,
             60 => self.check_update(true),
             61 => {

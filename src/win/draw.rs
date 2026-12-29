@@ -77,7 +77,7 @@ pub unsafe fn draw(b: isize) -> isize {
     let brush = CreateSolidBrush(if on {
         color(
             "listfocusbgcolor",
-            if bg < 0x888888 { 0x684631 } else { 0xf9e8d6 },
+            if bg < 0x888888 { 0x684631 } else { 0xf9ede1 },
         )
     } else {
         bg
@@ -86,7 +86,7 @@ pub unsafe fn draw(b: isize) -> isize {
     FillRect(d.hDC, &r, if !on && pattern != 0 { pattern } else { brush });
     DeleteObject(brush);
     if on {
-        let accent = CreateSolidBrush(if bg < 0x888888 { 0xffbf75 } else { 0xc46317 });
+        let accent = CreateSolidBrush(if bg < 0x888888 { 0xffbf75 } else { 0xc68805 });
         let mut stripe = r;
         stripe.right = stripe.left + px(4);
         stripe.top += px(4);
@@ -180,15 +180,30 @@ pub unsafe fn draw(b: isize) -> isize {
         0,
         DI_NORMAL,
     );
+    let label = str16(&buf);
+    let mut parts = label.splitn(3, '\t');
+    let text = parts.next().unwrap_or_default();
+    let note = parts.next().unwrap_or_default();
+    let source = parts.next().unwrap_or_default();
     r.left += px(55);
-    r.right -= 12;
+    let edge = r.right - px(12);
+    r.right = r.left + px(252);
+    let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+    DrawTextW(d.hDC, w(text).as_ptr(), -1, &mut r, flags | DT_END_ELLIPSIS);
+    r.left = r.right + px(10);
+    r.right = edge - px(54);
+    SetTextColor(d.hDC, if bg < 0x888888 { 0xddd0c7 } else { 0x796450 });
     DrawTextW(
         d.hDC,
-        buf.as_ptr(),
+        w(note).as_ptr(),
         -1,
         &mut r,
-        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
+        flags | DT_PATH_ELLIPSIS,
     );
+    r.left = r.right;
+    r.right = edge;
+    SetTextColor(d.hDC, if bg < 0x888888 { 0xd6df7d } else { 0x796008 });
+    DrawTextW(d.hDC, w(source).as_ptr(), -1, &mut r, flags | DT_RIGHT);
     1
 }
 

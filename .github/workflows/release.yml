@@ -1,38 +1,46 @@
-name: Windows Release
+name: Publish tested Windows archive
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Successful Windows CI run on this main commit
+        required: true
+      digest:
+        description: SHA-256 of the archive tested on Windows
+        required: true
 permissions:
   contents: read
 jobs:
-  package:
-    uses: ./.github/workflows/ci.yml
   publish:
-    needs: package
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run }}
+      DIGEST: ${{ inputs.digest }}
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-      - name: Verify, publish and download
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify candidate identity and promote tested bytes
+        shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$GITHUB_SHA" '
+            .head_sha == $sha and .head_branch == "main" and .event == "push" and
+            .path == ".github/workflows/ci.yml" and .conclusion == "success"'
+          gh run download "$RUN_ID" -n windows-x64
           file=WonRun-v0.1.0-windows-x64.zip
-          export GH_REPO="$GITHUB_REPOSITORY"
+          echo "$DIGEST  $file" | sha256sum -c -
           sha256sum -c "$file.sha256"
           unzip -tq "$file"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "WonRun $GITHUB_REF_NAME" --generate-notes "$file" "$file.sha256"
+          gh release create v0.1.0 --target "$GITHUB_SHA" --title "WonRun v0.1.0 · Windows x64" --notes "Windows 10 / 11 x64 便携版。解压后打开 WonRun.exe，按 Ctrl + Alt + W 唤出。普通目录模式无需管理员权限或 Everything。高速模式请在文件搜索中安装服务，仅读取已有的 NTFS 日志。详见 [使用说明与 Surface 实测](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。压缩包 SHA-256 为 \`$DIGEST\`。" "$file" "$file.sha256"
           mkdir verify
           cd verify
           for asset in "$file" "$file.sha256"; do
-            curl -fsSL --retry 5 --retry-all-errors -o "$asset" "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$asset"
+            curl -fsSL --retry 5 --retry-all-errors -o "$asset" "https://github.com/$GH_REPO/releases/download/v0.1.0/$asset"
             cmp "$asset" "../$asset"
           done
           sha256sum -c "$file.sha256"
-          unzip -p "$file" WonRun/WonRun.exe > WonRun.exe
-          file WonRun.exe | grep -E 'PE32\+.*x86-64'

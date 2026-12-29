@@ -91,7 +91,7 @@ pub fn insert(
     dir: bool,
     size: Option<u64>,
 ) {
-    index.insert_layout(&LayoutFile {
+    let file = LayoutFile {
         frn: Frn(id),
         attributes: if dir { 16 } else { 0 },
         size,
@@ -102,7 +102,14 @@ pub fn insert(
             dos_only: false,
         }],
         ..Default::default()
-    })
+    };
+    // insert_layout rewrites the sole existing name. A snapshot carries
+    // one row per hard link, so additional names must be appended instead.
+    if !dir && index.head_of(file.frn).is_some() {
+        index.enrich(&file)
+    } else {
+        index.insert_layout(&file)
+    }
 }
 
 pub struct Catalog {
@@ -266,6 +273,29 @@ fn sounds(name: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snapshot_preserves_hard_links() {
+        let mut index = empty();
+        for name in ["one.txt", "two.txt"] {
+            insert(
+                &mut index,
+                42,
+                NTFS_ROOT_FRN.0,
+                name.as_bytes().to_vec(),
+                false,
+                Some(200),
+            )
+        }
+        let db = Catalog::new(index, "C:\\".into());
+        let mut reply = Reply::default();
+        db.search(
+            &Request::new("*.txt", false, &Ini::config("")),
+            &mut reply,
+            |_, id, _| id == 42,
+        )
+        .unwrap();
+        assert_eq!(reply.paths, [r"C:\one.txt", r"C:\two.txt"]);
+    }
     #[test]
     fn prefix_and_drive() {
         for p in [r"C:\foo", r"D:\项目", r"E:/tmp"] {

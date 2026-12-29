@@ -39,6 +39,7 @@ impl Tree {
         let exists = meta.is_some();
         let dir = meta.as_ref().is_some_and(|m| m.is_dir());
         let name = name.to_string_lossy().as_bytes().to_vec();
+        let added = !self.ids.contains_key(rel);
         let id = if exists {
             *self.ids.entry(rel.into()).or_insert_with(|| {
                 self.next += 1;
@@ -80,7 +81,7 @@ impl Tree {
                 self.ids.retain(|k, _| !k.starts_with(rel));
             }
         }
-        if dir && (initial || exists) {
+        if dir && (initial || added) {
             self.walk(p, initial, stop)
         }
     }

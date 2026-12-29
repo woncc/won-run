@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Prepare Rust and MSVC
@@ -43,7 +43,7 @@ jobs:
           cargo test --locked --workspace --target x86_64-pc-windows-msvc || exit /b 1
           cargo build --locked --workspace --release --target x86_64-pc-windows-msvc || exit /b 1
           python package.py || exit /b 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-x64
           path: dist/WonRun-v0.1.0-windows-x64.zip*

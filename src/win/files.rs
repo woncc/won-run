@@ -99,6 +99,7 @@ impl App {
             &[
                 (344, "保存"),
                 (345, "刷新状态"),
+                (347, "高速详情"),
                 (346, "导入旧数据"),
                 (41, "返回"),
             ],
@@ -172,6 +173,16 @@ impl App {
                 self.filter(false)?;
             }
             345 => self.filter(false)?,
+            347 => shell(
+                &std::env::current_exe()?
+                    .with_file_name("WonRunService.exe")
+                    .to_string_lossy(),
+                "--status",
+                "",
+                SW_SHOW,
+                true,
+            )?,
+
             346 => {
                 if let Some(dir) = choose_dir(self.h) {
                     let root = Path::new(&dir);

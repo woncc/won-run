@@ -40,6 +40,30 @@ pub fn run() -> Result<()> {
         goz_winfs::current_process_is_elevated_admin()?,
         "请以管理员身份管理 WonRun 索引服务"
     );
+    if op == "--status" {
+        let r = pipe::query(&Request::default())?;
+        let age = won_run::model::timestamp().saturating_sub(r.updated);
+        let text = if r.updated == 0 {
+            r.state
+        } else {
+            format!(
+                "{}\n{} 项 · 最近更新 {} 秒前\n快照 {:.2} MiB",
+                r.state,
+                r.entries,
+                age,
+                r.bytes as f64 / 1048576.
+            )
+        };
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                0,
+                wide(&text).as_ptr(),
+                wide("WonRun · 高速索引详情").as_ptr(),
+                64,
+            );
+        }
+        return Ok(());
+    }
     ensure!(
         matches!(
             op.as_str(),
@@ -60,7 +84,73 @@ pub fn run() -> Result<()> {
         | ServiceAccess::STOP
         | ServiceAccess::DELETE
         | ServiceAccess::CHANGE_CONFIG;
-    let existing = mgr.open_service(SERVICE, access).ok();
+    let existing = match mgr.open_service(SERVICE, access) {
+        Ok(service) => Some(service),
+        Err(windows_service::Error::Winapi(e))
+            if e.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) =>
+        {
+            None
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let info = |start_type| ServiceInfo {
+        name: SERVICE.into(),
+        display_name: "WonRun · NTFS 文件索引".into(),
+        service_type: ServiceType::OWN_PROCESS,
+        start_type,
+        error_control: ServiceErrorControl::Normal,
+        executable_path: bin.clone(),
+        launch_arguments: vec![],
+        dependencies: vec![],
+        account_name: None,
+        account_password: None,
+    };
+    if !dir.try_exists()? {
+        if op == "--uninstall" && existing.is_none() {
+            return Ok(());
+        }
+        ensure!(op == "--install", "尚未安装服务");
+        fs::create_dir(&dir)?;
+    }
+    check_node(&dir)?;
+    if existing.is_none() {
+        ensure!(
+            matches!(op.as_str(), "--install" | "--uninstall"),
+            "尚未安装服务"
+        );
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            ensure!(
+                matches!(
+                    entry.file_name().to_str(),
+                    Some("WonRunService.exe" | "index" | "next.exe" | "drives" | "drives.new")
+                ),
+                "服务目录包含未知文件"
+            );
+        }
+    }
+    protect(&dir)?;
+    if cache.try_exists()? {
+        check_node(&cache)?;
+        protect(&cache)?;
+        for entry in fs::read_dir(&cache)? {
+            let path = entry?.path();
+            check_node(&path)?;
+            ensure!(matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("wri" | "partial")
+            ));
+            protect(&path)?;
+        }
+    }
+    let next = dir.join("next.exe");
+    let drives = dir.join("drives");
+    let tmp = dir.join("drives.new");
+    for p in [&bin, &next, &drives, &tmp] {
+        if p.symlink_metadata().is_ok() {
+            check_node(p)?;
+        }
+    }
     if let Some(s) = &existing {
         let config = s.query_config()?;
         ensure!(
@@ -68,6 +158,7 @@ pub fn run() -> Result<()> {
             "同名服务的路径不匹配"
         );
         if op == "--start" {
+            s.change_config(&info(ServiceStartType::AutoStart))?;
             s.start::<&str>(&[])?;
             return Ok(());
         }
@@ -85,91 +176,118 @@ pub fn run() -> Result<()> {
             );
         }
         if op == "--stop" {
+            s.change_config(&info(ServiceStartType::OnDemand))?;
             return Ok(());
-        }
-    } else {
-        ensure!(op == "--install", "尚未安装服务");
-        fs::create_dir(&dir)?;
-    }
-    for p in [&dir, &cache] {
-        if p.exists() {
-            ensure!(fs::symlink_metadata(p)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0);
         }
     }
     if op == "--uninstall" || op == "--rebuild" {
-        for f in fs::read_dir(&cache)? {
-            let p = f?.path();
-            if matches!(
-                p.extension().and_then(|e| e.to_str()),
-                Some("wri" | "partial")
-            ) {
-                fs::remove_file(p)?;
+        if cache.try_exists()? {
+            for f in fs::read_dir(&cache)? {
+                fs::remove_file(f?.path())?;
             }
         }
         if op == "--uninstall" {
-            existing.unwrap().delete()?;
-            fs::remove_file(bin)?;
-            fs::remove_dir(cache)?;
-            fs::remove_file(dir.join("drives"))?;
+            for p in [&bin, &next, &drives, &tmp] {
+                if p.try_exists()? {
+                    fs::remove_file(p)?;
+                }
+            }
+            if cache.try_exists()? {
+                fs::remove_dir(cache)?
+            }
+            if let Some(s) = existing {
+                s.delete()?
+            }
             fs::remove_dir(dir)?;
             return Ok(());
         }
     }
+    if !cache.try_exists()? {
+        fs::create_dir(&cache)?;
+        protect(&cache)?
+    }
     if op == "--install" {
-        if !cache.exists() {
-            fs::create_dir(&cache)?;
+        for p in [&next, &tmp] {
+            if p.try_exists()? {
+                fs::remove_file(p)?;
+            }
         }
-        let acl = std::process::Command::new(
-            std::env::var_os("SystemRoot")
-                .map(PathBuf::from)
-                .unwrap()
-                .join("System32/icacls.exe"),
-        )
-        .arg(&cache)
-        .args([
-            "/inheritance:r",
-            "/grant:r",
-            "*S-1-5-18:(OI)(CI)F",
-            "*S-1-5-32-544:(OI)(CI)F",
-        ])
-        .status()?;
-        ensure!(acl.success(), "无法保护索引目录");
-        fs::copy(std::env::current_exe()?, dir.join("next.exe"))?;
-        fs::rename(dir.join("next.exe"), &bin)?;
-        fs::write(
-            dir.join("drives"),
-            std::env::args()
-                .nth(2)
-                .unwrap_or_default()
-                .chars()
-                .filter(char::is_ascii_alphabetic)
-                .collect::<String>()
-                .to_ascii_uppercase(),
-        )?;
+        let letters = std::env::args().nth(2).unwrap_or_default();
+        ensure!(
+            letters.chars().all(|x| x.is_ascii_alphabetic()),
+            "盘符格式错误"
+        );
+        fs::write(&tmp, letters.to_ascii_uppercase())?;
+        let mut from = File::open(std::env::current_exe()?)?;
+        let mut to = File::create_new(&next)?;
+        std::io::copy(&mut from, &mut to)?;
+        to.sync_all()?;
+        drop(to);
+        protect(&next)?;
+        fs::rename(&next, &bin)?;
+        fs::rename(tmp, drives)?;
     }
     let s = if let Some(s) = existing {
+        if op == "--install" {
+            s.change_config(&info(ServiceStartType::AutoStart))?;
+        }
         s
     } else {
-        mgr.create_service(
-            &ServiceInfo {
-                name: SERVICE.into(),
-                display_name: "WonRun · NTFS 文件索引".into(),
-                service_type: ServiceType::OWN_PROCESS,
-                start_type: ServiceStartType::AutoStart,
-                error_control: ServiceErrorControl::Normal,
-                executable_path: bin,
-                launch_arguments: vec![],
-                dependencies: vec![],
-                account_name: None,
-                account_password: None,
-            },
-            access,
-        )?
+        mgr.create_service(&info(ServiceStartType::AutoStart), access)?
     };
+    s.update_failure_actions(ServiceFailureActions {
+        reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(3600)),
+        reboot_msg: None,
+        command: None,
+        actions: Some(vec![
+            ServiceAction {
+                action_type: ServiceActionType::Restart,
+                delay: Duration::from_secs(3),
+            },
+            ServiceAction {
+                action_type: ServiceActionType::None,
+                delay: Duration::ZERO,
+            },
+        ]),
+    })?;
     s.start::<&str>(&[])?;
     Ok(())
 }
 
+fn check_node(p: &Path) -> Result<()> {
+    ensure!(
+        fs::symlink_metadata(p)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        "拒绝重解析点"
+    );
+    Ok(())
+}
+fn protect(path: &Path) -> Result<()> {
+    use windows_sys::Win32::Security::{
+        Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, *,
+    };
+    let mut sd = std::ptr::null_mut();
+    unsafe {
+        ensure!(
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                wide("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)").as_ptr(),
+                1,
+                &mut sd,
+                std::ptr::null_mut()
+            ) != 0
+        );
+        let ok = SetFileSecurityW(
+            wide(&path.to_string_lossy()).as_ptr(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            sd,
+        );
+        let error = std::io::Error::last_os_error();
+        LocalFree(sd as _);
+        if ok == 0 {
+            return Err(error.into());
+        }
+    }
+    Ok(())
+}
 define_windows_service!(entry, service_main);
 fn service_main(_: Vec<OsString>) {
     let (tx, rx) = mpsc::channel();
@@ -249,12 +367,29 @@ fn serve() -> Result<()> {
         let mut file = unsafe { File::from_raw_handle(h as _) };
         let slots = slots.clone();
         thread::spawn(move || {
+            let Ok(io) = goz_winfs::current_thread_io_handle() else {
+                return;
+            };
+            let (started, rx) = mpsc::channel::<()>();
+            let (finished, done) = mpsc::channel::<()>();
+            thread::spawn(move || {
+                while rx.recv().is_ok() {
+                    while matches!(
+                        done.recv_timeout(Duration::from_secs(4)),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    ) {
+                        let _ = goz_winfs::cancel_synchronous_io(&io);
+                    }
+                }
+            });
             loop {
                 if unsafe {
                     ConnectNamedPipe(h, std::ptr::null_mut()) != 0
                         || GetLastError() == ERROR_PIPE_CONNECTED
                 } {
+                    let _ = started.send(());
                     let _ = respond(&mut file, &slots);
+                    let _ = finished.send(());
                 }
                 unsafe {
                     DisconnectNamedPipe(h);
@@ -275,6 +410,8 @@ impl Drop for Impersonation {
 fn respond(f: &mut File, slots: &[Slot]) -> Result<()> {
     let q: Request = pipe::receive(f, 12288)?;
     ensure!(q.text.len() <= 1024 && q.exclude.len() <= 128);
+    use std::os::windows::io::AsHandle;
+    let admin = goz_winfs::pipe_client_is_elevated_admin(f.as_handle()).unwrap_or(false);
     ensure!(unsafe { ImpersonateNamedPipeClient(f.as_raw_handle() as isize) } != 0);
     let guard = Impersonation;
     let mut out = Reply::default();
@@ -308,6 +445,11 @@ fn respond(f: &mut File, slots: &[Slot]) -> Result<()> {
     out.state = states.join(" · ");
     drop(dirs);
     drop(guard);
+    if !admin {
+        out.entries = 0;
+        out.updated = 0;
+        out.bytes = 0;
+    }
     pipe::send(f, &out)?;
     unsafe {
         FlushFileBuffers(f.as_raw_handle() as isize);

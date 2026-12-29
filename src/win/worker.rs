@@ -93,6 +93,13 @@ impl Worker {
                         }
                     }
                     local_hits.extend(job.extra);
+                    // Retain discrete commands even when they launch the same executable.
+                    let mut paths = std::collections::HashSet::new();
+                    local_hits.retain(|item| {
+                        item.path.is_empty()
+                            || paths.insert((path_key(&item.path), item.args.clone()))
+                            || item.id > 0
+                    });
                     if scope == Scope::All
                         && (q.starts_with("https://")
                             || q.starts_with("http://")
@@ -151,7 +158,7 @@ impl Worker {
                         hits: local_hits,
                         append: false,
                         note,
-                        auto: job.auto && !builtin,
+                        auto: job.auto && !builtin && !ev,
                         everything,
                     });
                 }
@@ -187,19 +194,21 @@ impl Worker {
                 } else if mode == "normal" {
                     r.state = "请在「文件搜索」添加目录".into()
                 }
-                let note = if job.settings {
-                    let ago = if r.updated > 0 {
-                        format!("{} 秒前", timestamp().saturating_sub(r.updated))
-                    } else {
-                        "—".into()
-                    };
+                let note = if job.settings && mode == "fast" {
+                    format!("{}    全卷统计请点「高速详情」", r.state)
+                } else if job.settings && mode == "normal" {
                     format!(
-                        "{}    {} 项    更新 {}    快照 {:.1} MiB",
+                        "{}    {} 项    {}",
                         r.state,
                         r.entries,
-                        ago,
-                        r.bytes as f64 / 1048576.
+                        if r.updated == 0 {
+                            "".into()
+                        } else {
+                            format!("更新于 {} 秒前", timestamp().saturating_sub(r.updated))
+                        }
                     )
+                } else if job.settings {
+                    r.state
                 } else if r.paths.is_empty() {
                     r.state
                 } else {
