@@ -205,7 +205,6 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 [[package]]
 name = "goz-core"
 version = "0.9.0"
-source = "git+https://github.com/mustafaahci/goz.git?rev=5704a34c38c522f703a46b98ede83ef8addeb138#5704a34c38c522f703a46b98ede83ef8addeb138"
 dependencies = [
  "hashbrown 0.16.1",
  "memchr",

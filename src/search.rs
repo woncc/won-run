@@ -132,7 +132,7 @@ impl Catalog {
             phonetic: HashMap::new(),
         };
         for i in db.index.live_entries() {
-            if let Some(s) = sounds(db.index.entry(i).name()) {
+            if let Some(s) = sounds(&db.index.entry(i).name()) {
                 db.phonetic.insert(i, s);
             }
         }
@@ -150,7 +150,7 @@ impl Catalog {
         let result = self.index.apply_batch(records);
         for r in records {
             if let Some(i) = self.index.head_of(r.frn)
-                && let Some(s) = sounds(self.index.entry(i).name())
+                && let Some(s) = sounds(&self.index.entry(i).name())
             {
                 self.phonetic.insert(i, s);
             }

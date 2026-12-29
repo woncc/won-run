@@ -1,0 +1,32 @@
+[package]
+name = "goz-core"
+publish = false
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/mustafaahci/goz"
+authors = ["Mustafa Ahci"]
+
+[dependencies]
+# core (pure)
+zerocopy = { version = "0.8", features = ["derive"] }
+memchr = "2.7"
+rustc-hash = "2"
+# raw-entry hash table for the name intern set: keys live in the arena, the
+# table stores only ids, so interning costs 4 bytes per unique name.
+hashbrown = { version = "0.16", default-features = false, features = ["inline-more"] }
+rayon = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+unicode-normalization = "0.1"
+# `regex:` terms: linear-time matching, so no pattern backtracks for ever.
+regex = "1"
+# The parser regex uses, for the literal text a `regex:` pattern's matches
+# hold (its prefilter); the version regex itself pulls in.
+regex-syntax = "0.8"
+
+[dev-dependencies]
+proptest = "1"

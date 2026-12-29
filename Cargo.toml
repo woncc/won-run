@@ -6,7 +6,7 @@ edition = "2024"
 
 [dependencies]
 crc32fast="1"
-goz-core={ git="https://github.com/mustafaahci/goz.git", rev="5704a34c38c522f703a46b98ede83ef8addeb138" }
+goz-core = { path = "vendor/goz-core" }
 serde={version="1",features=["derive"]}
 serde_json="1"
 pinyin = { version = "=0.10.0", default-features = false, features = ["plain", "heteronym"] }
@@ -26,6 +26,7 @@ lto="thin"
 codegen-units=4
 
 [workspace]
+exclude = ["vendor/goz-core"]
 members=["extensions/cmdsample","extensions/gesture"]
 resolver="3"
 

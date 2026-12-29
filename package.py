@@ -46,7 +46,7 @@ def check_pe(data, dll):
         if any(marker.encode(enc) in data for enc in ("ascii", "utf-16le")):
             raise ValueError("Personal build path in release binary")
 
-index = []
+index = ["goz-core 0.9.0 MIT (modified) https://github.com/mustafaahci/goz/tree/5704a34c38c522f703a46b98ede83ef8addeb138"]
 for p in meta["packages"]:
     if not p["source"]:
         continue

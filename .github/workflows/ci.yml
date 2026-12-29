@@ -41,6 +41,7 @@ jobs:
           cargo fmt --all -- --check || exit /b 1
           cargo clippy --locked --workspace --all-targets --target x86_64-pc-windows-msvc || exit /b 1
           cargo test --locked --workspace --target x86_64-pc-windows-msvc || exit /b 1
+          cargo test --locked --manifest-path vendor/goz-core/Cargo.toml --target-dir target --lib --target x86_64-pc-windows-msvc || exit /b 1
           cargo build --locked --workspace --release --target x86_64-pc-windows-msvc || exit /b 1
           python package.py || exit /b 1
       - uses: actions/upload-artifact@v6

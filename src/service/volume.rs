@@ -40,8 +40,9 @@ fn save(path: &Path, db: &Catalog, id: u64, cursor: i64) -> Result<()> {
         put(&db.index.entry(e.parent()).frn().0.to_le_bytes())?;
         put(&e.size().unwrap_or(u64::MAX).to_le_bytes())?;
         put(&[e.is_dir() as u8])?;
-        put(&(e.name().len() as u16).to_le_bytes())?;
-        put(e.name())?;
+        let name = e.name();
+        put(&(name.len() as u16).to_le_bytes())?;
+        put(&name)?;
     }
     put(&u64::MAX.to_le_bytes())?;
     out.write_all(&hash.finalize().to_le_bytes())?;
@@ -196,6 +197,7 @@ fn run(v: &VolumeInfo, root: &str, slot: &Slot) -> Result<()> {
         save(&path, &db, j.journal_id, checkpoint)?
     }
     db.bytes = fs::metadata(&path)?.len();
+    db.index.pack_columns();
     *slot.write().unwrap() = Ok(db);
     buf.truncate(128 * 1024);
     buf.shrink_to_fit();
