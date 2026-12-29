@@ -2,28 +2,30 @@
 
 # WonRun
 
-**一处输入，启动程序、执行命令、查找本机文件。** WonRun 是面向 Windows 10 / 11 x64 的 Rust 原生启动器。按下 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>W</kbd>，输入 `jsb` 打开记事本，或输入 `e: 报价单` 查文件。支持离线使用，无需账号、Everything 或额外的 Web 运行时。
+**一处输入，启动程序、执行命令、查找本机文件。** WonRun 是面向 Windows 10 / 11 x64 的 Rust 原生启动器。按下 <kbd>Alt</kbd> + <kbd>R</kbd>，输入 `jsb` 打开记事本，或输入 `e: 报价单` 查文件。支持离线使用，无需账号、Everything 或额外的 Web 运行时。
 
-[下载 v0.1.0 便携版](https://github.com/woncc/won-run/releases/download/v0.1.0/WonRun-v0.1.0-windows-x64.zip) · [SHA-256 校验文件](https://github.com/woncc/won-run/releases/download/v0.1.0/WonRun-v0.1.0-windows-x64.zip.sha256) · [全部版本](https://github.com/woncc/won-run/releases) · [Windows 构建](https://github.com/woncc/won-run/actions/workflows/ci.yml)
+[下载 v0.1.1 便携版](https://github.com/woncc/won-run/releases/download/v0.1.1/WonRun-v0.1.1-windows-x64.zip) · [SHA-256 校验文件](https://github.com/woncc/won-run/releases/download/v0.1.1/WonRun-v0.1.1-windows-x64.zip.sha256) · [全部版本](https://github.com/woncc/won-run/releases) · [Windows 构建](https://github.com/woncc/won-run/actions/workflows/ci.yml)
 
 ![Surface 上的高速文件搜索，查询设计提案](screenshots/search.png)
 
 ## 第一次使用
 
-1. 下载 ZIP，运行 PowerShell 命令 `Get-FileHash .\WonRun-v0.1.0-windows-x64.zip -Algorithm SHA256`，将结果与校验文件首列比对。
+1. 下载 ZIP，运行 PowerShell 命令 `Get-FileHash .\WonRun-v0.1.1-windows-x64.zip -Algorithm SHA256`，将结果与校验文件首列比对。
 2. 完整解压到自己可写的独立文件夹。双击 **WonRun.exe**，保留旁边的服务程序和扩展。不要覆盖其他启动器的目录。
 3. 默认普通模式先用开始菜单、命令库和桌面。右键打开 **文件搜索**，用「浏览…」加入常用文件夹，点「保存」。想搜整个 NTFS 盘，按下一节启用高速模式。
 4. 在「参数配置」里调整快捷键、随系统启动、主题、透明度和显示器跟随。右键可创建开始菜单快捷方式。可关闭更新检查，搜索本身无需联网。
 
 | 默认按键 | 操作 |
 |---|---|
-| Ctrl + Alt + W / Ctrl + Alt + L | 显示或隐藏窗口 / 上次运行 |
-| Ctrl + Alt + C / Ctrl + Alt + S / Ctrl + Alt + X | 参数配置 / 命令管理 / 退出 |
+| Alt + R / Alt + L | 显示或隐藏窗口 / 上次运行 |
+| Alt + C / Alt + S / Alt + X | 窗口内打开参数配置 / 命令管理 / 退出 |
 | ↑ ↓ / Enter / Esc | 选择 / 运行 / 返回或隐藏 |
 | Tab / Ctrl + D | 输入参数 / 定位所在目录 |
 | Insert / F2 / F5 | 新建命令 / 编辑 / 重新加载 |
 
-输入文字后可用键盘直接打开文件、进入目录。右键结果可以复制路径、复制文件名或选择「以管理员身份运行」。命令支持别名、参数、置顶、独立快捷键和使用频率排序。可拖入文件添加命令。若与其他软件热键冲突，可在配置页重新录入或用退格清除。
+输入文字后可用键盘直接打开文件、进入目录。右键结果可以复制路径、复制文件名或选择「以管理员身份运行」。命令支持别名、参数、置顶、独立快捷键和使用频率排序。可拖入文件添加命令。
+
+**与 ALMRun 同时使用**　默认按键与 ALMRun-rs v0.2.0 一致。Alt + R 和 Alt + L 是全局快捷键，同一个组合只能由先注册成功的程序响应。WonRun 不会抢占、改键或弹窗打断。把鼠标停在托盘图标上或打开「参数配置」可查看未注册的组合。单击 WonRun 托盘图标即可打开窗口。按键释放后重新保存配置或重启 WonRun 可重试注册。
 
 ## 选一种文件搜索方式
 
@@ -74,10 +76,54 @@ AddCommand("写点东西", "notepad.exe")
 
 ## 升级与卸载
 
+**从 v0.1.0 升级**　v0.1.1 同时优化了主程序与高速索引服务。保留原配置升级时沿用已保存的键位，包括原来的 Ctrl + Alt + W。想切换为 ALMRun 习惯，可在「参数配置」依次录入 Alt + R、Alt + L、Alt + C、Alt + S、Alt + X 后保存。新建配置直接使用这五个组合。
+
 - 退出后备份整个 `config`，其中包含 `WonRun.ini`、`wonrun.db` 及备份目录。保留自己的 Lua 与插件。把新包解压到独立目录，复制配置后启动，核对自启及快捷方式路径。已安装服务的用户再点一次「安装 / 更新」。
 - 卸载时先取消随系统启动和已开启的系统集成，删除自行创建的快捷方式。在「文件搜索」点 **卸载服务** 清理服务与快照，或从管理员 PowerShell 在解压目录运行 `.\WonRunService.exe --uninstall`。退出托盘程序，确认已备份所需数据后删除便携目录。
 
 ## Surface Pro 3 实测
+
+### v0.1.1 的两轮内存优化
+
+第一轮将图标提取和更新检查移到短时辅助进程，减少主程序常驻的 Windows 模块。第二轮压缩文件元数据、链接与文件名大小写信息，复用已有名称排序表。高速搜索仍使用连续名称区，索引仍监听 NTFS 变更日志。
+
+下表取自 [主程序优化 a537789](https://github.com/woncc/won-run/commit/a5377895f1fad8be3244b304e1cd2ad6cd4074d8) 和 [索引服务优化 99bf884](https://github.com/woncc/won-run/commit/99bf88405fe08a6e55a3ba12ff306a6eb92ea2d9) 的同机对照。这两个提交已纳入 v0.1.1。各行是当轮实际运行的构建，发布包随后调整了快捷键与版本信息。
+
+| 轮次与构建 | 空闲主程序 | 空闲服务 | 空闲整套 | 搜索整套 | 搜索 CPU | 列表响应中位数 / P95 |
+|---|---:|---:|---:|---:|---:|---:|
+| 第一轮 · v0.1.0 | 37.59 | 57.65 | 95.24 | 95.46 | 1.75% | 8.29 / 15.82 ms |
+| 第一轮 · 主程序优化后 | 27.12 | 59.40 | 86.52 | 86.75 | 0.15% | 8.41 / 15.62 ms |
+| 第二轮 · 优化主程序与原服务 | 27.88 | 59.41 | 87.29 | 87.52 | 0.83% | 9.75 / 15.72 ms |
+| **第二轮 · 两项优化合并** | **27.18** | **38.68** | **65.86** | **65.95** | **0.52%** | **8.97 / 15.91 ms** |
+
+内存均为平均工作集，单位 MiB，包含共享页面。第一轮主程序少用 10.47 MiB。第二轮服务少用 20.73 MiB，整套私有工作集从 60.94 降到 40.83 MiB。不同轮次各自建立基线，运行时间和缓存会改变数值。
+
+#### 与 ALMRun-rs + Everything 同时运行
+
+| 第二轮取样时段 | 空闲合计 | 搜索合计 | 搜索 CPU | 列表响应中位数 / P95 |
+|---|---:|---:|---:|---:|
+| 优化服务前 · ALMRun-rs + Everything | 60.21 MiB | 60.14 MiB | 6.99% | 182.13 / 201.62 ms |
+| 优化服务后 · ALMRun-rs + Everything | 90.26 MiB | 92.12 MiB | 7.17% | 184.51 / 202.67 ms |
+| 优化服务后 · WonRun + 内置服务 | 65.86 MiB | 65.95 MiB | 0.52% | 8.97 / 15.91 ms |
+
+- 同一台 Surface Pro 3，i5-4300U、4 个逻辑处理器、4 GB 内存、Windows 10 LTSC 19044、单 NTFS 卷约 36 万项。ALMRun-rs 0.2.0、Everything 1.4.1.1032 桌面端和服务均计入，三进程全程未重启。Everything 桌面端空闲工作集从 44.33 增至 70.42 MiB，所以同时列出前后两段，不据此推断长期内存排名。
+- 空闲 60 秒，每 2 秒采样。两个启动器以真实输入框和列表、隐藏窗口、相同的 8 个文件查询分别预热，随后按 ABBA 顺序交替进行 4 段，每段 32 次，每 500 ms 一次。各 64 次均校验首项和行数。CPU 按整机容量计算。列表耗时包含输入防抖、跨进程通信和界面更新，不能直接比较两个索引引擎的纯检索速度。
+- 独立桌面可见窗口另测 40 次，第二轮 WonRun 绘制完成中位数从 32.60 降至 32.10 ms，P95 从 57.28 降至 48.84 ms。首次加载图标、检查更新和重建索引时会有额外内存开销。包含短时进程的客户端采样峰值为 45.07 MiB，不含服务。
+
+#### 高速索引查询与文件变化
+
+| 第二轮专项测试 | 原服务 | 优化服务 |
+|---|---:|---:|
+| 本机管道 320 次查询，中位数 / P95 | 1.967 / 4.430 ms | 1.929 / 4.507 ms |
+| 新建、改名、移动和删除共 48 次，中位数 / P95 | 1.804 / 2.385 ms | 1.763 / 2.309 ms |
+| 区分大小写 `case:Kernel`，中位数 | 9.81 ms | 4.20 ms |
+| 路径 `path:system32\notepad`，中位数 | 4.40 ms | 2.24 ms |
+| 大小过滤 `size:>1mb .dll`，中位数 | 5.70 ms | 6.12 ms |
+| 2,000 个同前缀文件取前 50 项，中位数 | 3.28 ms | 3.66 ms |
+
+管道测试在两版服务重启后各用 2,001 个样本、8 个查询词，预热两轮，每词正式 40 次。文件变化从操作返回计至查询观察到变化，未命中间隔 20 ms 重试。批量建删 2,048 个文件后服务为 38.70 MiB，全量重建刚就绪为 40.46 MiB，加载新快照后为 37.00 MiB，服务启动峰值最高 69.63 MiB。上述为单机观察，复杂过滤和高命中查询仍可能稍慢。
+
+### v0.1.0 首发测试
 
 WonRun v0.1.0 的 [Windows 构建 e3f0d33](https://github.com/woncc/won-run/actions/runs/52584025381)，Intel Core i5-4300U、4 个逻辑处理器、4 GB 内存、Windows 10 企业版 LTSC 19044，C 盘 NTFS，363,516 个索引条目。数据来自集成后的 WonRunService 和 WonRun 窗口。仅代表该机本次运行。
 
@@ -101,4 +147,4 @@ WonRun v0.1.0 的 [Windows 构建 e3f0d33](https://github.com/woncc/won-run/acti
 
 ## 来源与许可
 
-感谢 [ALMRun-rs](https://github.com/woncc/ALMRun-rs)、[goz](https://github.com/mustafaahci/goz)、rust-pinyin、LuaJIT、mlua 和 SQLite。WonRun 经权利人授权公开源码和发行程序，自有代码**保留权利**，未授予通用开源许可。goz 的两个 Rust 库固定在 v0.9.0 的提交，遵循 MIT。详见 [LICENSE](LICENSE)、[来源与声明](NOTICE.md)、[goz 许可](LICENSE-goz) 和压缩包内的 licenses 目录。
+感谢 [ALMRun-rs](https://github.com/woncc/ALMRun-rs)、[goz](https://github.com/mustafaahci/goz)、rust-pinyin、LuaJIT、mlua 和 SQLite。WonRun 经权利人授权公开源码和发行程序，自有代码**保留权利**，未授予通用开源许可。goz-winfs 固定到上游 v0.9.0 的提交，仓库内的 goz-core 基于同一提交修改，均遵循 MIT。详见 [LICENSE](LICENSE)、[来源与声明](NOTICE.md)、[goz 许可](LICENSE-goz) 和压缩包内的 licenses 目录。

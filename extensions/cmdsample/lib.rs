@@ -63,7 +63,7 @@ unsafe extern "C" fn run(id: W) -> i32 {
         "q-about" | "demo-about" => {
             MessageBoxW(
                 (api.main)(h),
-                w("WonRun / cmdsample v0.1.0").as_ptr(),
+                w(concat!("WonRun / cmdsample v", env!("CARGO_PKG_VERSION"))).as_ptr(),
                 w(DISPLAY).as_ptr(),
                 0,
             );

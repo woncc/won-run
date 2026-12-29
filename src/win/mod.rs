@@ -402,8 +402,21 @@ fn persist(c: &Ini) -> Result<()> {
     Ok(())
 }
 impl App {
+    fn shortcut_notice(&self) -> Option<String> {
+        let unavailable: Vec<_> = KEYS[..2]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, name)| {
+                let s = self.c.get(name);
+                (!s.is_empty() && !self.keys.contains(&(i as i32 + 1))).then_some(s)
+            })
+            .collect();
+        (!unavailable.is_empty())
+            .then(|| format!("{} 未注册，可能已被占用", unavailable.join("、")))
+    }
+
     unsafe fn icon(&mut self, on: bool) {
-        if self.tray == on {
+        if !on && !self.tray {
             return;
         }
         let mut n: NOTIFYICONDATAW = zeroed();
@@ -413,8 +426,19 @@ impl App {
         n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         n.uCallbackMessage = TRAY;
         n.hIcon = self.icon;
-        abi::copy("WonRun", n.szTip.as_mut_ptr(), 128);
-        if Shell_NotifyIconW(if on { NIM_ADD } else { NIM_DELETE }, &n) != 0 {
+        let tip = match self.shortcut_notice() {
+            Some(reason) => format!("WonRun · {reason}。单击托盘图标打开"),
+            None => "WonRun".to_owned(),
+        };
+        abi::copy(&tip, n.szTip.as_mut_ptr(), 128);
+        let action = if !on {
+            NIM_DELETE
+        } else if self.tray {
+            NIM_MODIFY
+        } else {
+            NIM_ADD
+        };
+        if Shell_NotifyIconW(action, &n) != 0 {
             self.tray = on;
             debug(&format!("Shell_NotifyIcon {on}"))
         }
@@ -441,6 +465,7 @@ impl App {
                 }
             }
         }
+        self.icon(self.c.on("ShowTrayIcon"));
     }
     unsafe fn reload(&mut self) -> Result<()> {
         let next = Ini::config(&read(CFG)?);
@@ -450,7 +475,6 @@ impl App {
         self.c = next;
         self.items = self.db.load()?;
         self.unregister();
-        self.icon(self.c.on("ShowTrayIcon"));
         SetWindowPos(
             self.h,
             if self.c.on("StayOnTop") {

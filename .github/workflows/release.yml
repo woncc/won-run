@@ -32,15 +32,33 @@ jobs:
             .head_sha == $sha and .head_branch == "main" and .event == "push" and
             .path == ".github/workflows/ci.yml" and .conclusion == "success"'
           gh run download "$RUN_ID" -n windows-x64
-          file=WonRun-v0.1.0-windows-x64.zip
+          file=WonRun-v0.1.1-windows-x64.zip
           echo "$DIGEST  $file" | sha256sum -c -
           sha256sum -c "$file.sha256"
           unzip -tq "$file"
-          gh release create v0.1.0 --target "$GITHUB_SHA" --title "WonRun v0.1.0 · Windows x64" --notes "Windows 10 / 11 x64 便携版。解压后打开 WonRun.exe，按 Ctrl + Alt + W 唤出。普通目录模式无需管理员权限或 Everything。高速模式请在文件搜索中安装服务，仅读取已有的 NTFS 日志。详见 [使用说明与 Surface 实测](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。压缩包 SHA-256 为 \`$DIGEST\`。" "$file" "$file.sha256"
+          cat > notes.md <<'NOTES'
+          Windows 10 / 11 x64 便携版。下载 ZIP 后完整解压，运行 **WonRun.exe**。
+
+          ## 常用快捷键
+
+          沿用 ALMRun-rs 的默认组合。**Alt + R** 唤出或隐藏，**Alt + L** 上次运行。窗口内按 Alt + C 打开配置、Alt + S 管理命令、Alt + X 退出。全局按键被占用时保留原设置，托盘和配置页会提示。两款同时运行时可单击 WonRun 托盘图标。
+
+          ## 两轮内存优化
+
+          - 图标提取与更新检查按需运行，降低主程序常驻内存。
+          - 压缩索引元数据、文件名和链接，保留 NTFS 变更监听、硬链接、权限检查和原快照格式。
+          - Surface Pro 3 约 36 万项的优化构建实测，空闲主程序 27.18 MiB、服务 38.68 MiB、整套 65.86 MiB。搜索整套 65.95 MiB，平均 CPU 0.52%。重建和首次取图标会有短时峰值，部分复杂筛选略慢。
+
+          ## 从 v0.1.0 升级
+
+          退出旧版并备份 config、个人脚本和插件。解压新版，迁移配置，核对开机启动路径。旧配置保留原按键，可在参数配置里改为以上组合。已用高速模式的用户请在文件搜索里点一次 **安装 / 更新**，同时升级服务。无需删除索引或改动 Everything。
+          NOTES
+          printf '\n[完整对标、测试条件与使用说明](https://github.com/%s/blob/%s/README.md)\n\nZIP SHA-256 `%s`\n' "$GH_REPO" "$GITHUB_SHA" "$DIGEST" >> notes.md
+          gh release create v0.1.1 --target "$GITHUB_SHA" --title "WonRun v0.1.1 · 更低的常驻内存与熟悉的快捷键" --notes-file notes.md "$file" "$file.sha256"
           mkdir verify
           cd verify
           for asset in "$file" "$file.sha256"; do
-            curl -fsSL --retry 5 --retry-all-errors -o "$asset" "https://github.com/$GH_REPO/releases/download/v0.1.0/$asset"
+            curl -fsSL --retry 5 --retry-all-errors -o "$asset" "https://github.com/$GH_REPO/releases/download/v0.1.1/$asset"
             cmp "$asset" "../$asset"
           done
           sha256sum -c "$file.sha256"

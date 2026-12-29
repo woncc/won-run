@@ -6,11 +6,11 @@ use std::{
     path::Path,
 };
 pub const DEFAULT: &str = "[Config]
-HotKey=Ctrl+Alt+W
-LastItemHotKey=Ctrl+Alt+L
-ConfigHotKey=Ctrl+Alt+C
-CmdMgrHotKey=Ctrl+Alt+S
-ExitHotKey=Ctrl+Alt+X
+HotKey=Alt+R
+LastItemHotKey=Alt+L
+ConfigHotKey=Alt+C
+CmdMgrHotKey=Alt+S
+ExitHotKey=Alt+X
 AutoRun=0
 FastLogin=0
 EnglishOnShow=1

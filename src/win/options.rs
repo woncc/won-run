@@ -58,7 +58,11 @@ impl App {
             );
         } else {
             ShowWindow(raw, SW_HIDE);
-            self.label(0, "快捷键    点击输入框后按组合键，退格清除", 14, 10, 650);
+            let hint = self.shortcut_notice().map_or_else(
+                || "快捷键    点击输入框后按组合键，退格清除".to_owned(),
+                |reason| format!("快捷键    {reason}。释放后可重新保存"),
+            );
+            self.label(0, &hint, 14, 10, 650);
             for (i, n) in KEYS.iter().enumerate() {
                 let x = 12 + i as i32 * 132;
                 self.label(

@@ -70,7 +70,7 @@ for p in meta["packages"]:
     if name == "pinyin":
         files["licenses/pinyin-data.txt"] = root / "LICENSE"
 
-out = Path("dist/WonRun-v0.1.0-windows-x64.zip")
+out = Path(f"dist/WonRun-v{next(iter(versions))}-windows-x64.zip")
 out.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for name, path in sorted(files.items()):

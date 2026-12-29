@@ -47,5 +47,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64
-          path: dist/WonRun-v0.1.0-windows-x64.zip*
+          path: dist/WonRun-v0.1.1-windows-x64.zip*
           if-no-files-found: error

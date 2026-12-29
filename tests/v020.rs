@@ -144,6 +144,31 @@ fn live_wal_backup_and_old_database() -> Result<()> {
 }
 
 #[test]
+fn launcher_shortcuts_follow_almrun_without_replacing_saved_choices() {
+    let defaults = Ini::config("");
+    for (name, letter) in [
+        ("HotKey", 'R'),
+        ("LastItemHotKey", 'L'),
+        ("ConfigHotKey", 'C'),
+        ("CmdMgrHotKey", 'S'),
+        ("ExitHotKey", 'X'),
+    ] {
+        assert_eq!(
+            won_run::model::key(defaults.get(name)),
+            Some((1, letter as u32))
+        );
+    }
+    let saved = Ini::config(
+        "[Config]
+HotKey=Ctrl+Space
+LastItemHotKey=
+",
+    );
+    assert_eq!(saved.get("HotKey"), "Ctrl+Space");
+    assert_eq!(saved.get("LastItemHotKey"), "");
+}
+
+#[test]
 fn user_selected_import_keeps_source_and_backs_up_destination() -> Result<()> {
     let dir = std::env::temp_dir().join(format!(
         "wonrun-import-{}-{}",
@@ -172,8 +197,12 @@ fn user_selected_import_keeps_source_and_backs_up_destination() -> Result<()> {
     current.save(&[Item::file("before.exe")])?;
     let before_command = current.load()?.remove(0);
     current.record(&before_command, "before", "", &Ini::config(""))?;
-    fs::write(target.join("WonRun.ini"), DEFAULT)?;
-    let cfg = import_legacy(&source, &target, &mut current, &Ini::config(""))?;
+    // Import must not overwrite the user's chosen shortcut, even when the
+    // two applications now ship with the same defaults.
+    let mut existing = Ini::config("");
+    existing.set("Config", "HotKey", "Ctrl+Alt+W");
+    fs::write(target.join("WonRun.ini"), existing.dump())?;
+    let cfg = import_legacy(&source, &target, &mut current, &existing)?;
     assert_eq!(cfg.get("HotKey"), "Ctrl+Alt+W");
     assert!(!cfg.on("AutoRun"));
     assert_eq!(cfg.num("Opacity"), 88);
