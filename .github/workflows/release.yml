@@ -1,0 +1,38 @@
+name: Windows Release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  package:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Verify, publish and download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file=WonRun-v0.1.0-windows-x64.zip
+          export GH_REPO="$GITHUB_REPOSITORY"
+          sha256sum -c "$file.sha256"
+          unzip -tq "$file"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "WonRun $GITHUB_REF_NAME" --generate-notes "$file" "$file.sha256"
+          mkdir verify
+          cd verify
+          for asset in "$file" "$file.sha256"; do
+            curl -fsSL --retry 5 --retry-all-errors -o "$asset" "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$asset"
+            cmp "$asset" "../$asset"
+          done
+          sha256sum -c "$file.sha256"
+          unzip -p "$file" WonRun/WonRun.exe > WonRun.exe
+          file WonRun.exe | grep -E 'PE32\+.*x86-64'

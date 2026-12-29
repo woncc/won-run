@@ -1,0 +1,6 @@
+/target/
+/dist/
+/config/
+*.log
+*.pdb
+.DS_Store

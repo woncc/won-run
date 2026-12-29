@@ -1,0 +1,50 @@
+name: Windows CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Rust and MSVC
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Missing Visual Studio' }
+          "VSROOT=$vs" >> $env:GITHUB_ENV
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Parse login integration in Windows PowerShell
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path src/win/login.ps1).Path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw ($errors -join [Environment]::NewLine) }
+      - name: Test, build and verify x64 package
+        shell: cmd
+        run: |
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          set "RUSTUP_TOOLCHAIN=stable"
+          set "RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=C:\build"
+          cargo fmt --all -- --check || exit /b 1
+          cargo clippy --locked --workspace --all-targets --target x86_64-pc-windows-msvc || exit /b 1
+          cargo test --locked --workspace --target x86_64-pc-windows-msvc || exit /b 1
+          cargo build --locked --workspace --release --target x86_64-pc-windows-msvc || exit /b 1
+          python package.py || exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/WonRun-v0.1.0-windows-x64.zip*
+          if-no-files-found: error
