@@ -311,6 +311,11 @@ fn original<'a>(pair: NamePair, raw: &'a [u8], folded: &'a [u8]) -> std::borrow:
         return Cow::Borrowed(bytes);
     }
     let mut name = text.to_vec();
+    restore_case(&mut name, bytes);
+    Cow::Owned(name)
+}
+
+fn restore_case(name: &mut [u8], bytes: &[u8]) {
     // Sparse uppercase letters: only visit the set bits in each mask.
     for (chunk, &mask) in name.chunks_mut(8).zip(bytes) {
         let mut remaining = mask;
@@ -319,7 +324,6 @@ fn original<'a>(pair: NamePair, raw: &'a [u8], folded: &'a [u8]) -> std::borrow:
             remaining &= remaining - 1;
         }
     }
-    Cow::Owned(name)
 }
 
 /// Recomputes every rank from the order: equal folded names share the
@@ -489,6 +493,22 @@ impl NameStore {
             Self::push(raw, name, settled)
         }
     }
+    #[inline]
+    pub(crate) fn append_raw(&self, id: NameId, out: &mut Vec<u8>) {
+        let pair = self.pairs[id as usize];
+        if pair.raw.len != 0 || pair.raw.off & RAW_IN_FOLDED != 0 {
+            out.extend_from_slice(&self.raw_bytes_of(pair));
+            return;
+        }
+        let start = out.len();
+        out.extend_from_slice(self.folded_bytes_of(id));
+        let offset = pair.raw.off as usize;
+        restore_case(
+            &mut out[start..],
+            &self.raw[offset..offset + pair.stored_len()],
+        );
+    }
+
     #[inline]
     pub(crate) fn raw_bytes(&self, id: NameId) -> std::borrow::Cow<'_, [u8]> {
         self.raw_bytes_of(self.pairs[id as usize])

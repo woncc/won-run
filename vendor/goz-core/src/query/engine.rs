@@ -444,7 +444,23 @@ fn path_piece(parsed: &ParsedQuery, prefix: &[u8]) -> Option<Vec<u8>> {
         }
     };
     for term in &parsed.path_terms {
-        term.split(|&b| b == b'\\').for_each(&mut consider);
+        // Walking below a matched ancestor visits its entire subtree.
+        // Prefer the last component when nearly as long as its parent:
+        // every path that matches must contain both. Only the traversal
+        // seed changes, never the full path predicate.
+        let mut parts = term.rsplitn(2, |&b| b == b'\\');
+        let leaf = parts.next().unwrap_or_default();
+        if let Some(parent) = parts.next()
+            && leaf.len() >= 5
+            && parent
+                .split(|&b| b == b'\\')
+                .all(|s| s.len() <= leaf.len() + 1)
+            && memmem::find(prefix, leaf).is_none()
+        {
+            consider(leaf);
+        } else {
+            term.split(|&b| b == b'\\').for_each(&mut consider);
+        }
     }
     for w in &parsed.path_wildcards {
         for piece in w.separator_free_literals() {
@@ -1972,6 +1988,16 @@ fn scan_with(
         };
         match prefilter_hits {
             Some(ids) => ids.into_iter().for_each(on_hit),
+            // For a single literal with a metadata range, scan the name arena
+            // on the existing name pool. Visit its bitset in identical id
+            // order, still applying the full size/date test to every entry.
+            None if compiled.prefilter_decides_name
+                && compiled.kind.is_none()
+                && (parsed.filters.size.is_some() || parsed.filters.date.is_some()) =>
+            {
+                let (names, _) = match_names(index, parsed, compiled);
+                names.ids().for_each(on_hit);
+            }
             None => {
                 for needle in needles {
                     for_each_prefilter_hit(index, needle, &mut on_hit);

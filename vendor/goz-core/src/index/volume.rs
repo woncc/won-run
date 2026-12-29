@@ -992,7 +992,7 @@ impl VolumeIndex {
             if !out.is_empty() {
                 out.push(b'\\');
             }
-            out.extend_from_slice(&self.names.raw_bytes(self.entries.name_id(e)));
+            self.names.append_raw(self.entries.name_id(e), out);
         }
 
         if in_lost_found {

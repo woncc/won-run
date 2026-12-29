@@ -791,10 +791,24 @@ impl<'a> CNode<'a> {
     /// name (see [`super::pattern::Need`]); the best of an AND's children;
     /// all of an OR's, when each has some. What a NOT, a kind, size or date
     /// term, a path term, any other regular expression or a term that
-    /// matches case or accents matches holds no needle its folded name must
-    /// hold.
+    /// matches accents may have no necessary folded needle. Long ASCII
+    /// literals that match case can still supply an interior piece.
     fn needles(&self) -> Option<Vec<Vec<u8>>> {
         match self {
+            // An interior run of ASCII letters/digits is preserved by
+            // folding, even when adjacent Unicode changes at the edges.
+            // This is only a necessary condition. Keep the raw comparison
+            // for every hit (including OR branches and spelling variants).
+            CNode::Name {
+                finder,
+                form: Form::Raw,
+                ..
+            } if finder.needle().len() >= 5
+                && finder.needle().iter().all(u8::is_ascii_alphanumeric) =>
+            {
+                let term = finder.needle();
+                Some(vec![term[1..term.len() - 1].to_ascii_lowercase()])
+            }
             CNode::Name {
                 finder,
                 form: Form::Folded,
@@ -1918,6 +1932,8 @@ mod tests {
         assert_eq!(needles_of("stem:ab|extension:cd"), s(&["ab", "cd"]));
         assert_eq!(needles_of("whole:Ab|x"), s(&["ab", "x"]));
         assert_eq!(needles_of("case:Ab|x"), None);
+        assert_eq!(needles_of("case:AlphaBeta|x"), s(&["lphabet", "x"]));
+        assert_eq!(needles_of("case:αBeta|x"), None);
         assert_eq!(needles_of("nopunc:ab|x"), None);
         assert_eq!(needles_of("location:ab|x"), None);
         assert_eq!(
