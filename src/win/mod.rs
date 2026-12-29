@@ -610,6 +610,8 @@ impl App {
                     set(self.ctrl(10), "");
                 }
             }
+            // Keep title shaping and non-client drawing out of a hidden login start.
+            caption::configure(self.h);
             ShowWindow(self.h, SW_RESTORE);
             SetForegroundWindow(self.h);
             SetFocus(self.ctrl(if self.page == 0 { 10 } else { 20 }));
@@ -960,6 +962,9 @@ impl App {
                 _ => self.lua.tick(a),
             },
             WM_SETTINGCHANGE => {
+                if IsWindowVisible(self.h) != 0 {
+                    caption::configure(self.h);
+                }
                 self.style();
                 self.fit(false, None);
             }

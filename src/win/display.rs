@@ -57,7 +57,6 @@ impl App {
         }
     }
     pub(super) unsafe fn appearance(&self, dark: bool) {
-        caption::configure(self.h);
         let v = dark as u32;
         DwmSetWindowAttribute(self.h, 20, (&v as *const u32).cast(), 4);
         let opacity = self.c.num("Opacity").clamp(60, 100);
