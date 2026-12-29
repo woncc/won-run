@@ -142,3 +142,53 @@ fn live_wal_backup_and_old_database() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn user_selected_import_keeps_source_and_backs_up_destination() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!(
+        "wonrun-import-{}-{}",
+        std::process::id(),
+        timestamp()
+    ));
+    let source = dir.join("old");
+    let target = dir.join("new");
+    fs::create_dir_all(&source)?;
+    fs::create_dir_all(&target)?;
+    let mut old = Db::open(&source.join("almrun.db"))?;
+    old.save(&[Item {
+        name: "自定义".into(),
+        path: "notepad.exe".into(),
+        alias: "笔记".into(),
+        key: "Alt+R".into(),
+        ..Default::default()
+    }])?;
+    drop(old);
+    fs::write(
+        source.join("ALMRun.ini"),
+        "[Config]\nHotKey=Alt+R\nAutoRun=1\nOpacity=88",
+    )?;
+    let before = fs::read(source.join("almrun.db"))?;
+    let mut current = Db::open(&target.join("wonrun.db"))?;
+    current.save(&[Item::file("before.exe")])?;
+    fs::write(target.join("WonRun.ini"), DEFAULT)?;
+    let cfg = import_legacy(&source, &target, &mut current, &Ini::config(""))?;
+    assert_eq!(cfg.get("HotKey"), "Ctrl+Alt+W");
+    assert!(!cfg.on("AutoRun"));
+    assert_eq!(cfg.num("Opacity"), 88);
+    let command = current.load()?.remove(0);
+    assert_eq!(command.alias, "笔记");
+    assert!(command.key.is_empty());
+    let backup = fs::read_dir(target.join("backups"))?
+        .next()
+        .unwrap()?
+        .path();
+    assert_eq!(
+        Db::open(&backup.join("wonrun.db"))?.load()?[0].path,
+        "before.exe"
+    );
+    assert_eq!(before, fs::read(source.join("almrun.db"))?);
+    assert_eq!(fs::read_dir(source)?.count(), 2);
+    drop(current);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

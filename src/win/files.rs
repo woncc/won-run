@@ -192,7 +192,7 @@ impl App {
                         root.into()
                     };
                     if MessageBoxW(self.h,w("将备份 WonRun，替换命令和界面偏好。请先退出源程序，仅导入可信目录。保留本机热键、自启和索引设置。").as_ptr(),w("从 ALMRun-rs v0.2.0 导入").as_ptr(),MB_OKCANCEL|MB_ICONINFORMATION)==IDOK{
-                    let next=import_legacy(&src,&mut self.db,&self.c)?;
+                    let next=import_legacy(&src,Path::new("config"),&mut self.db,&self.c)?;
                     persist(&next)?;self.home();self.reload()?;self.filter(false)?;
                 }
                 }

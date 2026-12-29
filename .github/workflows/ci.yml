@@ -37,7 +37,7 @@ jobs:
         run: |
           call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
           set "RUSTUP_TOOLCHAIN=stable"
-          set "RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=C:\build"
+          set "RUSTFLAGS=-Ctarget-feature=+crt-static --remap-path-prefix=%USERPROFILE%=C:\build"
           cargo fmt --all -- --check || exit /b 1
           cargo clippy --locked --workspace --all-targets --target x86_64-pc-windows-msvc || exit /b 1
           cargo test --locked --workspace --target x86_64-pc-windows-msvc || exit /b 1

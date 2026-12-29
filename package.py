@@ -40,6 +40,8 @@ def check_pe(data, dll):
     flags, magic = struct.unpack_from("<HH", data, offset+22)
     if magic != 0x20b or bool(flags & 0x2000) != dll or not flags & 2:
         raise ValueError("Wrong PE type")
+    if any(lib in data.lower() for lib in (b"vcruntime140", b"msvcp140", b"vcruntime140_1")):
+        raise ValueError("Portable binaries must not require the Visual C++ redistributable")
     for marker in ["/Users/", "\\Users\\", "/home/", "/workspace/", "\\workspace\\"]:
         if any(marker.encode(enc) in data for enc in ("ascii", "utf-16le")):
             raise ValueError("Personal build path in release binary")

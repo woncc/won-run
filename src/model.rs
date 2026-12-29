@@ -740,7 +740,7 @@ impl Db {
                     a.count
                         .saturating_add(match now.saturating_sub(a.last_run) {
                             ..=86400 => 3,
-                            ..=604800 => 1,
+                            86401..=604800 => 1,
                             _ => 0,
                         })
                 } else if c.on("OrderByFrequency") {
@@ -1260,7 +1260,7 @@ pub fn release_version(url: &str) -> Option<[u32; 3]> {
 
 /// Import from a closed v0.2.0 installation. Work on a private database copy
 /// so SQLite never creates or changes the source's shared memory or journal.
-pub fn import_legacy(src: &Path, db: &mut Db, current: &Ini) -> Result<Ini> {
+pub fn import_legacy(src: &Path, dir: &Path, db: &mut Db, current: &Ini) -> Result<Ini> {
     let config = Ini::config(&read(src.join("ALMRun.ini"))?);
     anyhow::ensure!(
         !src.join("almrun.db-wal")
@@ -1269,7 +1269,6 @@ pub fn import_legacy(src: &Path, db: &mut Db, current: &Ini) -> Result<Ini> {
         "请正常退出旧程序再导入"
     );
     let bytes = fs::read(src.join("almrun.db"))?;
-    let dir = Path::new("config");
     backup(dir, true)?;
     let tmp = dir.join(format!("import-{}-{}.db", std::process::id(), timestamp()));
     let mut f = fs::OpenOptions::new()
@@ -1288,6 +1287,7 @@ pub fn import_legacy(src: &Path, db: &mut Db, current: &Ini) -> Result<Ini> {
     fs::remove_file(&tmp)?;
     let mut items = result?;
     for x in &mut items {
+        x.id = 0;
         x.key.clear();
     }
     let mut next = current.clone();
