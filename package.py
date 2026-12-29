@@ -28,7 +28,7 @@ files = {
     "WonRunService.exe":src/"WonRunService.exe",
     "resources/mark.svg":Path("resources/mark.svg"),
     **{f"skins/{name}.skn": Path(f"resources/skins/{name}.skn") for name in ("Compact", "Paths", "Ink")},
-    **{str(p.as_posix()):p for p in Path("screenshots").glob("*.png")},
+    **{f"screenshots/{name}.png": Path(f"screenshots/{name}.png") for name in ("search", "settings")},
     "NOTICE.md": Path("NOTICE.md"),
 }
 for plugin in ("cmdsample", "gesture"):

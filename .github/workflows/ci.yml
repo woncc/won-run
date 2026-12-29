@@ -44,8 +44,12 @@ jobs:
           cargo test --locked --manifest-path vendor/goz-core/Cargo.toml --target-dir target --lib --target x86_64-pc-windows-msvc || exit /b 1
           cargo build --locked --workspace --release --target x86_64-pc-windows-msvc || exit /b 1
           python package.py || exit /b 1
+      - name: Launch the extracted ZIP and check mixed search
+        shell: powershell
+        timeout-minutes: 3
+        run: ./.github/smoke.ps1 -Archive dist/WonRun-v0.1.2-windows-x64.zip
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64
-          path: dist/WonRun-v0.1.1-windows-x64.zip*
+          path: dist/WonRun-v0.1.2-windows-x64.zip*
           if-no-files-found: error

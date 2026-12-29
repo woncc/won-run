@@ -76,7 +76,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cmdsample"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "windows-sys 0.52.0",
 ]
@@ -177,7 +177,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "gesture"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "glob",
  "windows-sys 0.52.0",
@@ -997,7 +997,7 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 
 [[package]]
 name = "won-run"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "crc32fast",
