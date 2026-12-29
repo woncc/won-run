@@ -151,6 +151,7 @@ mod tests {
         assert!(build_tokens(&"中".repeat(129)).is_empty());
     }
 }
+pub mod layout;
 pub mod model;
 
 #[cfg(windows)]

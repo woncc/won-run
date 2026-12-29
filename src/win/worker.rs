@@ -101,8 +101,7 @@ impl Worker {
                             || item.id > 0
                     });
                     if scope == Scope::All
-                        && (q.starts_with("https://")
-                            || q.starts_with("http://")
+                        && (won_run::layout::is_web_link(q)
                             || (Path::new(q).is_absolute() && Path::new(q).exists()))
                     {
                         local_hits.insert(

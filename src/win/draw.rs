@@ -1,5 +1,6 @@
 use super::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED};
+use won_run::layout::{ResultLayout, path_row};
 thread_local! {
 static GDIP:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
 static DPI:std::cell::Cell<i32>=const{std::cell::Cell::new(96)};
@@ -14,14 +15,11 @@ pub fn scale(n: i32) -> bool {
     DPI.replace(n) != n
 }
 pub const PATH_HEIGHT: i32 = 54;
-pub fn adaptive() -> bool {
-    SKIN.with_borrow(|s| {
-        s.at("skinvalues", "resultlayout")
-            .eq_ignore_ascii_case("auto")
-    })
+fn result_layout() -> ResultLayout {
+    SKIN.with_borrow(ResultLayout::from_skin)
 }
-pub fn path_row(item: &Item) -> bool {
-    item.from_everything && !item.path.starts_with("https://") && !item.path.starts_with("http://")
+pub fn adaptive() -> bool {
+    result_layout() == ResultLayout::Auto
 }
 pub fn item_height(item: &Item) -> i32 {
     if path_row(item) {
@@ -124,18 +122,10 @@ pub unsafe fn draw(b: isize) -> isize {
     } else {
         String::new()
     });
-    let (compact, stacked) = SKIN.with_borrow(|s| {
-        let layout = s.at("skinvalues", "resultlayout");
-        if layout.eq_ignore_ascii_case("auto") {
-            let path = r.bottom - r.top >= px(48);
-            (!path, path)
-        } else {
-            (
-                layout.eq_ignore_ascii_case("compact"),
-                layout.eq_ignore_ascii_case("paths") && r.bottom - r.top >= px(48),
-            )
-        }
-    });
+    let layout = result_layout();
+    // Auto keeps the number, icon, name and source on the same axes for every row.
+    let compact = layout == ResultLayout::Compact;
+    let stacked = layout.stacked(d.itemData != 0, r.bottom - r.top >= px(48));
     let mut index = r;
     index.left = if compact {
         r.right - px(22)

@@ -1,4 +1,5 @@
 use super::*;
+use won_run::layout::{DEFAULT_SKIN, expand_results, path_row};
 impl App {
     pub(super) unsafe fn ctrl(&self, id: i32) -> HWND {
         GetDlgItem(self.h, id)
@@ -30,9 +31,7 @@ impl App {
                     .unwrap_or_default(),
             )
         } else {
-            Ini::parse(
-                "[SkinValues]\nResultLayout=auto\nListItems=6\nListRowHeight=29\nListFontSize=15\nFontSize=20",
-            )
+            Ini::parse(DEFAULT_SKIN)
         };
         skin.set("skinvalues", "indexfrom0to9", self.c.get("IndexFrom0to9"));
         let mut light = u32::from(!self.c.on("DarkMode"));
@@ -229,20 +228,19 @@ impl App {
         }
     }
     unsafe fn results_height(files: bool) -> i32 {
+        let rows = draw::number("listitems", 8).clamp(1, 50)
+            * draw::number("listrowheight", 34).clamp(22, 90);
         let height = if files {
-            5 * draw::PATH_HEIGHT
+            rows.max(5 * draw::PATH_HEIGHT)
         } else {
-            draw::number("listitems", 8).clamp(1, 50)
-                * draw::number("listrowheight", 34).clamp(22, 90)
+            rows
         };
         height.min((GetSystemMetrics(1) - 215).max(50))
     }
     // Keep the input and list alive across keystrokes. An asynchronous file
     // batch must not change the frame when a local command is already first.
     unsafe fn fit_results(&mut self) {
-        use won_run::search::{Scope, split_query};
-        let files = matches!(split_query(&self.query).0, Scope::Files | Scope::Dirs)
-            || self.hits.first().is_some_and(draw::path_row);
+        let files = expand_results(&self.query, self.hits.first());
         let height = Self::results_height(files);
         let delta = height + 192 - self.dim.1;
         if delta == 0 {
@@ -318,12 +316,14 @@ impl App {
                 kind
             );
             let index = SendMessageW(list, LB_ADDSTRING, 0, w(&s).as_ptr() as isize);
-            if adaptive && index >= 0 && draw::path_row(x) {
+            if adaptive && index >= 0 && path_row(x) {
+                // LBS_HASSTRINGS leaves itemData available for the owner-draw path flag.
+                SendMessageW(list, LB_SETITEMDATA, index as usize, 1);
                 SendMessageW(
                     list,
                     LB_SETITEMHEIGHT,
                     index as usize,
-                    draw::item_height(x) as isize,
+                    draw::px(draw::PATH_HEIGHT) as isize,
                 );
             }
         }

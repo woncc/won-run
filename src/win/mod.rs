@@ -967,6 +967,8 @@ impl App {
                 }
                 self.style();
                 self.fit(false, None);
+                // Theme colors can change without a high-contrast policy change.
+                RedrawWindow(self.h, null(), 0, RDW_INVALIDATE | RDW_FRAME);
             }
             WM_SIZE if a == SIZE_MINIMIZED as usize => self.english(false),
             WM_SIZE
