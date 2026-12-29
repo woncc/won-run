@@ -15,6 +15,10 @@ use windows_sys::Win32::{
 };
 use won_run::model::*;
 mod abi;
+mod files;
+mod local;
+mod worker;
+use std::sync::Arc;
 mod display;
 mod draw;
 mod integration;
@@ -117,7 +121,9 @@ struct App {
     c: Ini,
     db: Db,
     items: Vec<Item>,
-    all: Vec<Item>,
+    all: Arc<Vec<Item>>,
+    displayed: u32,
+    search: worker::Worker,
     hits: Vec<Item>,
     last: Option<Item>,
     lock: Option<Item>,
@@ -191,7 +197,32 @@ pub unsafe fn start() -> Result<()> {
     if migrate || !Path::new(CFG).exists() {
         persist(&c)?
     }
-    let db = Db::open(Path::new("config/wonrun.db"))?;
+    let fresh = !Path::new("config/wonrun.db").exists();
+    let mut db = Db::open(Path::new("config/wonrun.db"))?;
+    if fresh {
+        let mut commands = vec![Item {
+            dir: true,
+            path: "*%Programs%|*%CommonPrograms%|*%Desktop%|*%CommonDesktop%".into(),
+            inc: "*.lnk|*.exe|*.url".into(),
+            depth: -1,
+            ..Default::default()
+        }];
+        for (name, file) in [
+            ("记事本", "notepad.exe"),
+            ("计算器", "calc.exe"),
+            ("任务管理器", "taskmgr.exe"),
+            ("控制面板", "control.exe"),
+            ("命令提示符", "cmd.exe"),
+            ("画图", "mspaint.exe"),
+        ] {
+            commands.push(Item {
+                name: name.into(),
+                path: format!(r"%SystemRoot%\System32\{file}"),
+                ..Default::default()
+            })
+        }
+        db.save(&commands)?;
+    }
     let gdip = draw::init();
     let class = w(CLASS);
     let inst = GetModuleHandleW(null());
@@ -233,11 +264,13 @@ pub unsafe fn start() -> Result<()> {
         manual: false,
         h,
         icon,
+        search: worker::Worker::new(h, &c),
         c,
         db,
         font: 0,
         items: vec![],
-        all: vec![],
+        all: Arc::default(),
+        displayed: 0,
         hits: vec![],
         last: None,
         lock: None,
@@ -399,7 +432,11 @@ impl App {
         }
     }
     unsafe fn reload(&mut self) -> Result<()> {
-        self.c = Ini::config(&read(CFG)?);
+        let next = Ini::config(&read(CFG)?);
+        if next.0 != self.c.0 {
+            self.search = worker::Worker::new(self.h, &next);
+        }
+        self.c = next;
         self.items = self.db.load()?;
         self.unregister();
         self.icon(self.c.on("ShowTrayIcon"));
@@ -504,7 +541,7 @@ impl App {
             return Ok(());
         }
         self.db.rebuild(&mut list)?;
-        self.all = list;
+        self.all = Arc::new(list);
         *plugins::BINDS.lock().unwrap() = self
             .all
             .iter()
@@ -550,65 +587,12 @@ impl App {
     unsafe fn toggle(&mut self) {
         self.show(IsWindowVisible(self.h) == 0 || IsIconic(self.h) != 0)
     }
-    unsafe fn filter(&mut self, auto: bool) -> Result<()> {
-        if self.lock.is_some() || self.page != 0 {
-            return Ok(());
-        }
-        self.query = title(self.ctrl(10));
-        let q = self.query.as_str();
-        let prefix = self.c.get("everything/Prefix");
-        let forced = self.c.on("everything/Search") && !prefix.is_empty() && q.starts_with(prefix);
-        self.hits = {
-            let fav: String = if self.c.on("RememberFavourite") {
-                self.db
-                    .0
-                    .query_row(
-                        "SELECT name FROM favourites WHERE prefix=?",
-                        [q.chars().take(1).collect::<String>()],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            };
-            self.db.search(&self.all, q, &self.c, &fav, |x| {
-                self.lua.compare(&x.name, q)
-            })?
-        };
-        let local = self.hits.len();
-        if self.c.on("ShowTopTen") {
-            self.hits.truncate(10)
-        }
-        self.hits.extend(self.lua.query(q)?);
-        self.hits.extend(plugins::items(&self.plugins, Some(q)));
-        self.request = self.request.wrapping_add(1);
-        KillTimer(self.h, 1);
-        if self.c.on("everything/Search")
-            && (forced
-                || (q.chars().count() as i32 >= self.c.num("everything/MinLen").clamp(1, 64)
-                    && (local as i32) < self.c.num("everything/LocalLimit").clamp(0, 200)))
-        {
-            self.ev = if forced {
-                q[prefix.len()..].trim().to_owned()
-            } else {
-                format!("{q} {}", self.c.get("everything/DefaultFilter"))
-            };
-            if !self.ev.is_empty() {
-                SetTimer(
-                    self.h,
-                    1,
-                    self.c.num("everything/DebounceMs").clamp(50, 5000) as u32,
-                    None,
-                );
-            }
-        }
-        self.render();
-        if auto && !q.is_empty() && self.c.on("ExecuteIfOnlyOne") && self.hits.len() == 1 {
-            self.run(self.hits[0].clone(), false)?
-        }
-        Ok(())
-    }
     unsafe fn selected(&self) -> Option<Item> {
+        if self.lock.is_none()
+            && (self.displayed != self.request || self.query != title(self.ctrl(10)))
+        {
+            return None;
+        }
         self.lock.clone().or_else(|| {
             self.hits
                 .get(SendMessageW(self.ctrl(11), LB_GETCURSEL, 0, 0) as usize)
@@ -718,7 +702,7 @@ impl App {
             }
         }
         self.db.record(&a, &q, &param, &self.c)?;
-        for x in &mut self.all {
+        for x in Arc::make_mut(&mut self.all) {
             if x.stat() == a.stat() {
                 x.last_run = timestamp() as i64;
                 x.count += 1
@@ -831,7 +815,8 @@ impl App {
                 self.args(s.lines().map(String::from).collect())?
             }
             WM_COPYDATA
-                if a == self.request as usize
+                if self.c.get("Files/Mode") == "everything"
+                    && a == self.request as usize
                     && self.page == 0
                     && self.lock.is_none()
                     && self.query == title(self.ctrl(10)) =>
@@ -847,6 +832,9 @@ impl App {
             WM_TIMER => match a {
                 1 => {
                     KillTimer(self.h, 1);
+                    if self.c.get("Files/Mode") != "everything" {
+                        return Ok(());
+                    }
                     let (h, request, q, c) =
                         (self.h, self.request, self.ev.clone(), self.c.clone());
                     self.workers.retain(|t| !t.is_finished());
@@ -959,6 +947,7 @@ impl App {
                     PostMessageW(self.h, WM_TIMER, 3, 0);
                 }
             }
+            _ if m == WM_APP + 24 => self.complete()?,
             _ if m == WM_APP + 23 => self.updated()?,
             _ if m == WM_APP + 1 => self.show(true),
             _ if m == WM_APP + 2 => self.quit = true,
@@ -1001,7 +990,7 @@ impl App {
                         self.rescan = false;
                         self.reindex()?
                     } else if let Some(paths) = delta {
-                        self.db.patch(&mut self.all, &paths, list)?;
+                        self.db.patch(Arc::make_mut(&mut self.all), &paths, list)?;
                         draw::invalidate_icons(&paths);
                         self.register();
                         if IsWindowVisible(self.h) != 0 {

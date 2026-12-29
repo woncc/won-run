@@ -22,7 +22,7 @@ FuzzySearch=1
 SmartRank=1
 CheckUpdates=1
 AutoBackup=1
-HideOnStart=1
+HideOnStart=0
 HideOnDeactivate=1
 FollowSystemTheme=1
 ShowTrayIcon=1
@@ -49,6 +49,8 @@ ScanInterval=3600
 
 [Files]
 Mode=normal
+Roots=%Desktop%
+Live=1
 Drives=
 Exclude=
 Pinyin=1
@@ -702,8 +704,14 @@ impl Db {
                 }
             }
             if fuzzy {
-                for x in all.iter().filter(|x| x.indexed) {
-                    if subsequence(&x.name.to_lowercase(), &needle) && seen.insert(x.stat()) {
+                for x in all {
+                    if ((x.indexed && subsequence(&x.name.to_lowercase(), &needle))
+                        || (!x.name.is_ascii()
+                            && keywords(x)
+                                .split_whitespace()
+                                .any(|token| subsequence(token, &needle))))
+                        && seen.insert(x.stat())
+                    {
                         out.push(x.clone());
                     }
                 }
@@ -1248,4 +1256,51 @@ pub fn release_version(url: &str) -> Option<[u32; 3]> {
         .ok()?
         .try_into()
         .ok()
+}
+
+/// Import from a closed v0.2.0 installation. Work on a private database copy
+/// so SQLite never creates or changes the source's shared memory or journal.
+pub fn import_legacy(src: &Path, db: &mut Db, current: &Ini) -> Result<Ini> {
+    let config = Ini::config(&read(src.join("ALMRun.ini"))?);
+    anyhow::ensure!(
+        !src.join("almrun.db-wal")
+            .metadata()
+            .is_ok_and(|m| m.len() != 0),
+        "请正常退出旧程序再导入"
+    );
+    let bytes = fs::read(src.join("almrun.db"))?;
+    let dir = Path::new("config");
+    backup(dir, true)?;
+    let tmp = dir.join(format!("import-{}-{}.db", std::process::id(), timestamp()));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let result = (|| -> Result<Vec<Item>> {
+        std::io::Write::write_all(&mut f, &bytes)?;
+        drop(f);
+        let copy = Db(Connection::open_with_flags(
+            &tmp,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?);
+        copy.load()
+    })();
+    fs::remove_file(&tmp)?;
+    let mut items = result?;
+    for x in &mut items {
+        x.key.clear();
+    }
+    let mut next = current.clone();
+    for (k, v) in &config.0.iter().find(|(s, _)| s == "Config").unwrap().1 {
+        if !k.ends_with("HotKey")
+            && !matches!(
+                k.as_str(),
+                "AutoRun" | "FastLogin" | "AddToSendTo" | "UseCustomSkin" | "SkinFile"
+            )
+        {
+            next.set("Config", k, v);
+        }
+    }
+    db.save(&items)?;
+    Ok(next)
 }

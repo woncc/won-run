@@ -56,11 +56,11 @@ impl App {
         };
         let bg = color(
             "textbackcolor",
-            if light == 0 { 0x28221e } else { 0xfaf9f6 },
+            if light == 0 { 0x28221e } else { 0xfdfaf7 },
         );
         let fg = color(
             "listtextcolor",
-            if light == 0 { 0xf8f6f4 } else { 0x382b1c },
+            if light == 0 { 0xf8f6f4 } else { 0x442913 },
         );
         let (_, _, old) = THEME.replace((fg, bg, CreateSolidBrush(bg)));
         if old != 0 {
@@ -176,7 +176,7 @@ impl App {
             self.ctrl(10),
             0x1501,
             1,
-            w("搜索命令、别名或文件    e: 搜索 Everything").as_ptr() as isize,
+            w("搜索应用、命令或文件     e: 文件    d: 文件夹").as_ptr() as isize,
         );
         SendMessageW(self.ctrl(10), 0x00d3, 1, draw::px(8) as isize);
         self.button(13, "运行", width - 115, 12, 82);
@@ -201,7 +201,7 @@ impl App {
                 (32, "管理"),
                 (33, "配置"),
                 (34, "插件"),
-                (35, "刷新"),
+                (70, "文件搜索"),
                 (36, "退出"),
             ],
         );
@@ -257,7 +257,7 @@ impl App {
         }
         let mut s = format!("{} 项    ", self.hits.len());
         if self.hits.is_empty() {
-            s += "Insert 添加命令    Alt+S 管理目录    F5 刷新"
+            s += "没有匹配项    Insert 添加命令    F5 刷新"
         } else if self.c.on("ShowCommandLine") {
             if let Some(a) = self.selected() {
                 s += &format!("{} {}", a.path, a.args)
@@ -638,6 +638,10 @@ impl App {
             (13, "运行"),
             (39, "以管理员身份运行"),
             (37, "打开所在目录"),
+            (71, "复制路径"),
+            (72, "复制文件名"),
+            (70, "文件搜索"),
+            (73, "创建开始菜单快捷方式"),
             (30, "添加命令"),
             (31, "编辑命令"),
             (32, "命令管理器"),
@@ -675,6 +679,15 @@ impl App {
             return Ok(());
         }
         match id {
+            70 => self.file_page(),
+            71 | 72 => {
+                if let Some(a) = self.selected() {
+                    let name = Item::file(&a.path).name;
+                    clip(self.h, Some(if id == 71 { &a.path } else { &name }));
+                }
+            }
+            73 => integration::shortcut()?,
+            330..=346 => self.file_action(id)?,
             62 => shell(update::LATEST, "", "", SW_SHOW, false)?,
             60 => self.check_update(true),
             61 => {
@@ -934,7 +947,7 @@ impl App {
                     w(concat!(
                         "WonRun ",
                         env!("CARGO_PKG_VERSION"),
-                        " · 非官方复刻\nchenall / 563ee01ef3ba\nLuaJIT · SQLite FTS5"
+                        " · Windows x64\nNTFS · LuaJIT · SQLite FTS5"
                     ))
                     .as_ptr(),
                     w("关于 WonRun").as_ptr(),

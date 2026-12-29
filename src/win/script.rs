@@ -181,7 +181,11 @@ impl Engine {
             "CommonDesktop",
             "CommonPrograms",
         ] {
-            g.set(k, std::env::var(k).unwrap_or_default())?
+            let value = std::env::var(k).unwrap_or_default();
+            if k.starts_with("WONRUN_") {
+                g.set(k.replace("WONRUN_", "ALMRUN_"), value.clone())?
+            }
+            g.set(k, value)?
         }
         api!("loadfile", |l, s: String| {
             match read(&s)

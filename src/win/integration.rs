@@ -182,3 +182,15 @@ unsafe fn run_key(exe: &str, enable: bool) -> Result<()> {
     anyhow::ensure!(status == 0, "启动项未修改，错误 {status}");
     Ok(())
 }
+pub(super) unsafe fn shortcut() -> Result<()> {
+    let dir = folder(2);
+    anyhow::ensure!(!dir.is_empty());
+    let path = format!("{dir}\\WonRun.lnk");
+    let exe = std::env::current_exe()?.to_string_lossy().into_owned();
+    anyhow::ensure!(
+        !Path::new(&path).exists() || resolve(&path).eq_ignore_ascii_case(&exe),
+        "已存在另一份 WonRun 快捷方式"
+    );
+    link(&path, Some(&exe))?;
+    Ok(())
+}
