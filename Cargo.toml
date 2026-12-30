@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "won-run"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 
 [dependencies]
@@ -13,8 +13,11 @@ pinyin = { version = "=0.10.0", default-features = false, features = ["plain", "
 rusqlite = { version="0.32", features=["bundled"] }
 encoding_rs="0.8"
 anyhow="1"
-[target.'cfg(windows)'.dependencies]
 notify="8"
+rust_decimal={version="1",default-features=false,features=["std"]}
+[target.'cfg(target_os="macos")'.dependencies]
+plist="1"
+[target.'cfg(windows)'.dependencies]
 goz-winfs={ git="https://github.com/mustafaahci/goz.git", rev="5704a34c38c522f703a46b98ede83ef8addeb138" }
 windows-service="0.8"
 mlua={version="0.10",features=["luajit","vendored"]}

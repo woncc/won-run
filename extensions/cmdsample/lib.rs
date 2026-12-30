@@ -1,3 +1,4 @@
+#![cfg(windows)]
 #![allow(unsafe_op_in_unsafe_fn)]
 include!("../shared.rs");
 const NAME: &str = "cmdsample";

@@ -410,6 +410,31 @@ pub fn export(items: &[Item]) -> String {
 }
 pub fn expand(s: &str) -> String {
     let mut r = s.to_owned();
+    if let Some(tail) = s.strip_prefix("~/")
+        && let Ok(home) = std::env::var("HOME")
+    {
+        r = format!("{home}/{tail}")
+    }
+    if r.contains('$') {
+        let mut parts = r.split('$');
+        let mut out = parts.next().unwrap().to_owned();
+        for part in parts {
+            let n = part
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                .count();
+            if n > 0
+                && let Ok(v) = std::env::var(&part[..n])
+            {
+                out.push_str(&v);
+                out.push_str(&part[n..]);
+            } else {
+                out.push('$');
+                out.push_str(part)
+            }
+        }
+        r = out;
+    }
     for k in s.split('%').skip(1).step_by(2) {
         if !k.is_empty() {
             if let Ok(v) = std::env::var(k) {
@@ -446,6 +471,14 @@ pub fn mask(n: &str, m: &str) -> bool {
         .any(|x| !x.trim().is_empty() && wildcard(n, x.trim()))
 }
 pub fn scan(p: &Path, rule: &Item, d: i32, out: &mut Vec<Item>) {
+    #[cfg(target_os = "macos")]
+    if crate::bundle::package(p) {
+        let n = p.file_name().unwrap().to_string_lossy();
+        if (rule.inc.is_empty() || mask(&n, &rule.inc)) && !mask(&n, &rule.exc) {
+            out.push(crate::bundle::application(p))
+        }
+        return;
+    }
     let Ok(list) = fs::read_dir(p) else { return };
     for e in list.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
@@ -728,10 +761,8 @@ impl Db {
         let smart = c.on("SmartRank") && c.on("OrderByFrequency");
         v.sort_by_cached_key(|a| {
             (
+                !crate::quick::exact(a, q),
                 !a.pinned,
-                !a.alias
-                    .split('|')
-                    .any(|v| !q.is_empty() && v.trim().eq_ignore_ascii_case(q)),
                 c.on("OrderByPre")
                     && !q.is_empty()
                     && !crate::matches(&a.name, q, 1)
@@ -824,57 +855,7 @@ mod tests {
     }
 }
 
-pub fn key(s: &str) -> Option<(u32, u32)> {
-    let s = s.to_ascii_uppercase();
-    let mut a: Vec<_> = s
-        .split(['+', '-'])
-        .map(str::trim)
-        .filter(|x| !x.is_empty())
-        .take(8)
-        .collect();
-    let k = a.pop()?;
-    let mut m = 0;
-    for x in a {
-        m |= match x {
-            "CTRL" | "C" | "CONTROL" => 2,
-            "A" | "ALT" => 1,
-            "WIN" | "W" | "M" => 8,
-            "SHIFT" | "S" => 4,
-            _ => return None,
-        }
-    }
-    let vk = match k {
-        "SPACE" => 32,
-        "ENTER" | "RETURN" => 13,
-        "ESC" | "ESCAPE" => 27,
-        "TAB" => 9,
-        "BACK" | "BACKSPACE" => 8,
-        "DEL" | "DELETE" => 46,
-        "HOME" => 36,
-        "END" => 35,
-        "PAGEUP" | "PGUP" => 33,
-        "PAGEDOWN" | "PGDN" => 34,
-        "LEFT" | "←" => 37,
-        "UP" | "↑" => 38,
-        "RIGHT" | "→" => 39,
-        "DOWN" | "↓" => 40,
-        "INS" | "INSERT" => 45,
-        "SNAPSHOT" | "PRINTSCREEN" => 44,
-        "PAUSE" => 19,
-        "NUMLOCK" => 144,
-        "CAPSLOCK" => 20,
-        x if x.len() == 1 && x.as_bytes()[0].is_ascii_alphanumeric() => x.as_bytes()[0] as u32,
-        x if x.starts_with('F') => {
-            111 + x[1..]
-                .parse::<u32>()
-                .ok()
-                .filter(|x| (1..=24).contains(x))?
-        }
-        x if x.starts_with("NUMPAD") => 96 + x[6..].parse::<u32>().ok().filter(|x| *x < 10)?,
-        x => x.strip_prefix("KEY")?.parse().ok()?,
-    };
-    Some((m, vk))
-}
+pub use crate::keys::key;
 #[cfg(test)]
 mod regressions {
     use super::*;
@@ -1020,6 +1001,12 @@ fn subsequence(s: &str, q: &str) -> bool {
     q.chars().all(|ch| chars.any(|v| v == ch))
 }
 pub fn path_key(s: &str) -> String {
+    #[cfg(unix)]
+    if let posix = prefix(s).0.trim_matches('"')
+        && posix.starts_with('/')
+    {
+        return posix.trim_end_matches('/').to_owned();
+    }
     let s = prefix(s)
         .0
         .trim_matches('"')
@@ -1107,7 +1094,7 @@ impl Db {
             let key = path_key(&all[i].path);
             if keys.contains(&key)
                 || key
-                    .match_indices('\\')
+                    .match_indices(['/', '\\'])
                     .any(|(j, _)| keys.contains(&key[..j]))
             {
                 dirty.insert(i);

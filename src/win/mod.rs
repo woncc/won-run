@@ -17,8 +17,17 @@ use won_run::model::*;
 mod abi;
 mod caption;
 mod files;
-mod local;
-mod worker;
+use won_run::{keys::win_key as key, quick::QuickAction, worker};
+fn search_worker(h: HWND, c: &Ini) -> worker::Worker {
+    worker::Worker::new(
+        c,
+        "config/wonrun.db".into(),
+        move || unsafe {
+            PostMessageW(h, WM_APP + 24, 0, 0);
+        },
+        || unsafe { FindWindowW(w("EVERYTHING_TASKBAR_NOTIFICATION").as_ptr(), null()) != 0 },
+    )
+}
 use std::sync::Arc;
 mod display;
 mod draw;
@@ -285,7 +294,7 @@ pub unsafe fn start() -> Result<()> {
         manual: false,
         h,
         icon,
-        search: worker::Worker::new(h, &c),
+        search: search_worker(h, &c),
         c,
         db,
         font: 0,
@@ -482,7 +491,7 @@ impl App {
     unsafe fn reload(&mut self) -> Result<()> {
         let next = Ini::config(&read(CFG)?);
         if next.0 != self.c.0 {
-            self.search = worker::Worker::new(self.h, &next);
+            self.search = search_worker(self.h, &next);
         }
         self.c = next;
         self.items = self.db.load()?;

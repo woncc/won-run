@@ -154,7 +154,7 @@ fn launcher_shortcuts_follow_almrun_without_replacing_saved_choices() {
         ("ExitHotKey", 'X'),
     ] {
         assert_eq!(
-            won_run::model::key(defaults.get(name)),
+            won_run::keys::win_key(defaults.get(name)),
             Some((1, letter as u32))
         );
     }

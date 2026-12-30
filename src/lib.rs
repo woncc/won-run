@@ -157,3 +157,11 @@ pub mod model;
 #[cfg(windows)]
 pub mod pipe;
 pub mod search;
+
+#[cfg(target_os = "macos")]
+pub mod bundle;
+pub mod calc;
+pub mod keys;
+pub mod local;
+pub mod quick;
+pub mod worker;

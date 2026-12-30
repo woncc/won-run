@@ -136,7 +136,7 @@ impl App {
                     "请只填写盘符字母，例如 CD"
                 );
                 if id == 341 && self.c.get("Files/Mode") == "normal" {
-                    self.search = worker::Worker::new(self.h, &self.c);
+                    self.search = search_worker(self.h, &self.c);
                     self.filter(false)?;
                 } else {
                     let op = ["--install", "--rebuild", "--stop", "--uninstall"][id - 340];

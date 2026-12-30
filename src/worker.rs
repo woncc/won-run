@@ -1,10 +1,15 @@
-use super::*;
+use crate::search::*;
+use crate::{
+    local,
+    model::*,
+    quick::{QuickAction, choose},
+};
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
     mpsc,
 };
-use won_run::search::*;
 pub struct Work {
     pub seq: u32,
     pub text: String,
@@ -15,6 +20,7 @@ pub struct Work {
     pub settings: bool,
 }
 pub struct Batch {
+    pub quick: Option<QuickAction>,
     pub seq: u32,
     pub hits: Vec<Item>,
     pub append: bool,
@@ -32,7 +38,12 @@ impl Worker {
         self.latest.store(job.seq, Ordering::Release);
         let _ = self.tx.send(job);
     }
-    pub fn new(h: HWND, c: &Ini) -> Self {
+    pub fn new(
+        c: &Ini,
+        db_path: PathBuf,
+        wake: impl Fn() + Send + 'static,
+        external: impl Fn() -> bool + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<Work>();
         let (results, out) = mpsc::channel::<Batch>();
         let latest = Arc::new(AtomicU32::new(0));
@@ -47,21 +58,21 @@ impl Worker {
                 None
             };
             let db = rusqlite::Connection::open_with_flags(
-                "config/wonrun.db",
+                db_path,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
             )
             .map(Db);
             while let Ok(mut job) = rx.recv() {
-                while let Ok(new) = rx.try_recv() {
+                while let Ok(new) = rx.recv_timeout(std::time::Duration::from_millis(
+                    cfg.num("SearchDebounceMs").clamp(0, 250) as u64,
+                )) {
                     job = new;
                 }
                 let seq = job.seq;
                 let stale = || live.load(Ordering::Acquire) != seq;
                 let post = |msg| {
                     if !stale() && results.send(msg).is_ok() {
-                        unsafe {
-                            PostMessageW(h, WM_APP + 24, 0, 0);
-                        }
+                        wake();
                     }
                 };
                 let c = &job.config;
@@ -100,10 +111,7 @@ impl Worker {
                             || paths.insert((path_key(&item.path), item.args.clone()))
                             || item.id > 0
                     });
-                    if scope == Scope::All
-                        && (won_run::layout::is_web_link(q)
-                            || (Path::new(q).is_absolute() && Path::new(q).exists()))
-                    {
+                    if scope == Scope::All && Path::new(q).is_absolute() && Path::new(q).exists() {
                         local_hits.insert(
                             0,
                             Item {
@@ -114,7 +122,7 @@ impl Worker {
                     }
                     local_hits.retain(|x| match scope {
                         Scope::Commands => x.id > 0,
-                        Scope::Apps => [".lnk", ".exe", ".appref-ms"]
+                        Scope::Apps => [".lnk", ".exe", ".appref-ms", ".app", ".prefpane"]
                             .iter()
                             .any(|e| x.path.to_lowercase().ends_with(e)),
                         _ => true,
@@ -132,9 +140,7 @@ impl Worker {
                             && local_hits.len() < c.num("everything/LocalLimit").max(0) as usize));
                 let mut everything = None;
                 if ev {
-                    if unsafe { FindWindowW(w("EVERYTHING_TASKBAR_NOTIFICATION").as_ptr(), null()) }
-                        == 0
-                    {
+                    if !external() {
                         note = "Everything 未启动 · 本地命令可用".into()
                     } else {
                         everything = Some(if scope == Scope::Dirs {
@@ -150,11 +156,18 @@ impl Worker {
                 if forced && mode == "off" {
                     note = "文件搜索已关闭".into()
                 }
-                let first = !job.settings && (!builtin || !local_hits.is_empty());
+                let quick = if job.settings {
+                    None
+                } else {
+                    choose(&job.text, c, &mut local_hits)
+                };
+                let first =
+                    !job.settings && (quick.is_some() || !builtin || !local_hits.is_empty());
                 if first {
                     post(Batch {
                         seq,
                         hits: local_hits,
+                        quick,
                         append: false,
                         note,
                         auto: job.auto && !builtin && !ev,
@@ -166,7 +179,7 @@ impl Worker {
                 }
                 let req = Request::new(q, scope == Scope::Dirs, c);
                 let mut r = if mode == "fast" {
-                    won_run::pipe::query(&req).unwrap_or_else(|_| Reply {
+                    fast_query(&req).unwrap_or_else(|_| Reply {
                         state: "高速服务不可用 · 请安装或选择普通模式".into(),
                         ..Default::default()
                     })
@@ -225,6 +238,7 @@ impl Worker {
                 post(Batch {
                     seq,
                     hits,
+                    quick: None,
                     append: first,
                     note,
                     auto: false,
@@ -237,5 +251,17 @@ impl Worker {
             rx: out,
             latest,
         }
+    }
+}
+
+fn fast_query(q: &Request) -> anyhow::Result<Reply> {
+    #[cfg(windows)]
+    {
+        crate::pipe::query(q)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = q;
+        anyhow::bail!("NTFS unavailable")
     }
 }

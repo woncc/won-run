@@ -56,7 +56,7 @@ impl Request {
             exclude: c
                 .get("Files/Exclude")
                 .split('|')
-                .map(|p| p.trim().trim_end_matches('\\').to_lowercase())
+                .map(|p| p.trim().trim_end_matches(['/', '\\']).to_lowercase())
                 .filter(|p| !p.is_empty())
                 .collect(),
         }
@@ -68,7 +68,7 @@ impl Request {
         let s = p.to_lowercase();
         !self.exclude.iter().any(|d| {
             s.strip_prefix(d)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
         })
     }
 }
@@ -200,7 +200,10 @@ impl Catalog {
             let Ok(relative) = std::str::from_utf8(path) else {
                 return false;
             };
-            let path = format!("{}{relative}", self.root);
+            let mut path = format!("{}{relative}", self.root);
+            if self.root.starts_with('/') {
+                path = path.replace('\\', "/");
+            }
             let e = self.index.entry(idx);
             if q.allowed(&path)
                 && !out.paths.contains(&path)

@@ -1,10 +1,12 @@
 //! A private directory catalog for removable and non-NTFS roots.
-use super::*;
+use crate::model::*;
+use crate::search::*;
+use anyhow::Result;
 use goz_core::{index::NTFS_ROOT_FRN, types::Frn, usn::record::*};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use std::path::Path;
 use std::{
     collections::HashMap,
-    os::windows::fs::MetadataExt,
     path::PathBuf,
     sync::{
         Arc, RwLock,
@@ -12,7 +14,6 @@ use std::{
         mpsc,
     },
 };
-use won_run::search::*;
 
 struct Tree {
     db: Catalog,
@@ -32,10 +33,17 @@ impl Tree {
         let Some(&parent) = self.ids.get(rel.parent().unwrap_or(Path::new(""))) else {
             return;
         };
-        let meta = p
-            .symlink_metadata()
-            .ok()
-            .filter(|m| m.file_attributes() & 0x400 == 0);
+        let meta = p.symlink_metadata().ok().filter(|m| {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                m.file_attributes() & 0x400 == 0
+            }
+            #[cfg(not(windows))]
+            {
+                !m.is_symlink()
+            }
+        });
         let exists = meta.is_some();
         let dir = meta.as_ref().is_some_and(|m| m.is_dir());
         let name = name.to_string_lossy().as_bytes().to_vec();
@@ -82,6 +90,10 @@ impl Tree {
             }
         }
         if dir && (initial || added) {
+            #[cfg(target_os = "macos")]
+            if crate::bundle::package(p) {
+                return;
+            }
             self.walk(p, initial, stop)
         }
     }
@@ -122,6 +134,8 @@ impl Local {
         {
             let p = PathBuf::from(expand(s));
             anyhow::ensure!(p.is_absolute() && p.is_dir(), "目录不可用 {}", p.display());
+            #[cfg(unix)]
+            let p = p.canonicalize()?;
             if roots.contains(&p) {
                 continue;
             }
@@ -138,7 +152,8 @@ impl Local {
             loop {
                 let mut next = vec![];
                 for root in &roots {
-                    let base = format!("{}\\", root.to_string_lossy().trim_end_matches('\\'));
+                    let sep = std::path::MAIN_SEPARATOR;
+                    let base = format!("{}{sep}", root.to_string_lossy().trim_end_matches(sep));
                     let mut t = Tree {
                         db: Catalog::new(empty(), base.clone()),
                         root: root.clone(),

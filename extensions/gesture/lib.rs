@@ -1,3 +1,4 @@
+#![cfg(windows)]
 #![allow(unsafe_op_in_unsafe_fn)]
 use windows_sys::Win32::Foundation::*;
 include!("../shared.rs");
