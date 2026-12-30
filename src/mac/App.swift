@@ -62,12 +62,22 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
       .appendingPathComponent("WonRun")
   }()
   func applicationDidFinishLaunching(_ notification: Notification) {
-    if !smoke, let id = Bundle.main.bundleIdentifier,
-      NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: {
-        $0.processIdentifier != getpid()
-      })
-    {
-      exit(0)
+    if !smoke, let id = Bundle.main.bundleIdentifier {
+      let wake = Notification.Name(id + ".showLauncher")
+      let center = DistributedNotificationCenter.default()
+      if let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+        .first(where: { $0.processIdentifier != getpid() && !$0.isTerminated })
+      {
+        if !CommandLine.arguments.contains("-min") {
+          center.postNotificationName(
+            wake, object: String(other.processIdentifier),
+            userInfo: nil, deliverImmediately: true)
+        }
+        exit(0)
+      }
+      center.addObserver(
+        self, selector: #selector(requestOpen(_:)), name: wake,
+        object: String(getpid()), suspensionBehavior: .deliverImmediately)
     }
     if smoke {
       try! FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -96,7 +106,8 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
     }
     let menu = NSMenu()
     for (label, action) in [
-      ("打开 WonRun", #selector(toggle)), ("上次运行", #selector(last)), ("编辑配置和别名…", #selector(edit)),
+      ("打开 WonRun", #selector(requestOpen(_:))), ("上次运行", #selector(last)),
+      ("编辑配置和别名…", #selector(edit)),
       ("重新加载配置与应用", #selector(reload)), ("退出 WonRun", #selector(quit)),
     ] {
       let item = menu.addItem(withTitle: label, action: action, keyEquivalent: "")
@@ -110,20 +121,17 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
     }
     register()
     if !CommandLine.arguments.contains("-min") {
-      DispatchQueue.main.async { self.showLauncher() }
+      requestOpen(nil)
     }
   }
-  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if !smoke { showLauncher() }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    if !smoke { requestOpen(nil) }
     return false
   }
-  private func showLauncher() {
-    if prepared && panel.isVisible {
-      panel.makeKeyAndOrderFront(nil)
-      panel.makeFirstResponder(field)
-    } else {
-      toggle()
-    }
+  // Let AppKit finish dismissing the menu before acquiring keyboard focus.
+  @objc private func requestOpen(_ sender: Any?) {
+    RunLoop.main.perform(inModes: [.default]) { self.showLauncher() }
   }
   var prepared = false
   func setup() {
@@ -246,29 +254,45 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
     NSApp.terminate(nil)
   }
   @objc func last() { if let path = core("last") as? String, !path.isEmpty { open(path) } }
-  @objc func toggle() {
-    if !prepared { setup() }
-    if panel.isVisible {
+  func toggle() {
+    if prepared && !NSApp.isHidden && panel.isKeyWindow && panel.occlusionState.contains(.visible) {
       hide()
-      return
+    } else {
+      requestOpen(nil)
     }
-    field.stringValue = ""
-    search()
+  }
+  private func showLauncher() {
+    if !prepared { setup() }
+    let fresh = !panel.isVisible
+    if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+    if fresh {
+      field.stringValue = ""
+      search()
+    }
     let screen =
       NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
     if let f = screen?.visibleFrame {
       panel.setFrameTopLeftPoint(NSPoint(x: f.midX - 317, y: f.midY + f.height * 0.29))
     }
+    // An accessory app can still be in the background when Carbon invokes us.
+    panel.orderFrontRegardless()
     panel.makeKeyAndOrderFront(nil)
-    panel.makeFirstResponder(field)
-    if config["english"] as? Bool == true,
+    if field.currentEditor() == nil || panel.firstResponder !== field.currentEditor() {
+      panel.makeFirstResponder(field)
+    }
+    if fresh, previous == nil, config["english"] as? Bool == true,
       let english = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
     {
       previous = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
       TISSelectInputSource(english)
     }
   }
-  @objc func resigned() { if panel.isVisible { hide() } }
+  @objc func resigned() {
+    // Menu tracking and reopening can transiently move focus away from the panel.
+    RunLoop.main.perform(inModes: [.default]) {
+      if self.panel.isVisible && !self.panel.isKeyWindow { self.hide() }
+    }
+  }
   func hide() {
     if let previous {
       TISSelectInputSource(previous)
@@ -497,7 +521,8 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
       guard rows.first?.first == "wrnative7391.txt" else { return }
     } else if step % 4 == 2 {
       guard quick?.last?.hasSuffix("/Safari.app") == true, selection == -1,
-        !rows.contains(where: { $0.last?.hasSuffix("/Safari.app") == true }) else { return }
+        !rows.contains(where: { $0.last?.hasSuffix("/Safari.app") == true })
+      else { return }
       if step == 2 && !rows.isEmpty {
         let editor = NSTextView()
         _ = control(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
