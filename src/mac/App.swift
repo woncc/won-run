@@ -109,6 +109,21 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
       return
     }
     register()
+    if !CommandLine.arguments.contains("-min") {
+      DispatchQueue.main.async { self.showLauncher() }
+    }
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !smoke { showLauncher() }
+    return false
+  }
+  private func showLauncher() {
+    if prepared && panel.isVisible {
+      panel.makeKeyAndOrderFront(nil)
+      panel.makeFirstResponder(field)
+    } else {
+      toggle()
+    }
   }
   var prepared = false
   func setup() {
