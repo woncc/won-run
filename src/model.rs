@@ -87,10 +87,10 @@ impl Ini {
         for l in s.lines().map(str::trim) {
             if l.starts_with('[') && l.ends_with(']') {
                 sec = &l[1..l.len() - 1]
-            } else if !l.starts_with([';', '#']) {
-                if let Some((k, v)) = l.split_once('=') {
-                    i.set(sec, k.trim(), v.trim())
-                }
+            } else if !l.starts_with([';', '#'])
+                && let Some((k, v)) = l.split_once('=')
+            {
+                i.set(sec, k.trim(), v.trim())
             }
         }
         i
@@ -436,10 +436,10 @@ pub fn expand(s: &str) -> String {
         r = out;
     }
     for k in s.split('%').skip(1).step_by(2) {
-        if !k.is_empty() {
-            if let Ok(v) = std::env::var(k) {
-                r = r.replace(&format!("%{k}%"), &v)
-            }
+        if !k.is_empty()
+            && let Ok(v) = std::env::var(k)
+        {
+            r = r.replace(&format!("%{k}%"), &v)
         }
     }
     r
@@ -760,11 +760,11 @@ impl Db {
             }
             out
         };
-        if !fav.is_empty() {
-            if let Some(i) = v.iter().position(|a| a.name == fav) {
-                let a = v.remove(i);
-                v.insert(0, a)
-            }
+        if !fav.is_empty()
+            && let Some(i) = v.iter().position(|a| a.name == fav)
+        {
+            let a = v.remove(i);
+            v.insert(0, a)
         }
         let now = timestamp() as i64;
         let smart = c.on("SmartRank") && c.on("OrderByFrequency");

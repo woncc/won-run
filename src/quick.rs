@@ -9,7 +9,7 @@ pub enum QuickAction {
     Message(&'static str),
     Open(String),
     Web(String, String),
-    Alias(Item),
+    Alias(Box<Item>),
 }
 impl QuickAction {
     pub fn label(&self) -> String {
@@ -141,7 +141,7 @@ pub fn choose(text: &str, c: &Ini, hits: &mut Vec<Item>) -> Option<QuickAction> 
         return None;
     }
     let action = if let Some(i) = hits.iter().position(|a| exact(a, q)) {
-        QuickAction::Alias(hits.remove(i))
+        QuickAction::Alias(Box::new(hits.remove(i)))
     } else if let Some(v) = calculate(q) {
         match v {
             Answer::Value(x) => QuickAction::Copy(x),
@@ -161,6 +161,14 @@ pub fn choose(text: &str, c: &Ini, hits: &mut Vec<Item>) -> Option<QuickAction> 
     hits.retain(|x| !action.duplicate(x));
     Some(action)
 }
+/// Merge delayed local, external and Spotlight batches without duplicating the slot.
+pub fn append(hits: &mut Vec<Item>, quick: Option<&QuickAction>, mut more: Vec<Item>) {
+    if let Some(a) = quick {
+        more.retain(|x| !a.duplicate(x));
+    }
+    crate::model::append_unique(hits, more)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,12 +228,4 @@ mod tests {
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].name, "other");
     }
-}
-
-/// Merge delayed local, external and Spotlight batches without duplicating the slot.
-pub fn append(hits: &mut Vec<Item>, quick: Option<&QuickAction>, mut more: Vec<Item>) {
-    if let Some(a) = quick {
-        more.retain(|x| !a.duplicate(x));
-    }
-    crate::model::append_unique(hits, more)
 }

@@ -7,3 +7,4 @@ WonRun 的 Win32 启动器、命令库、Lua 和插件兼容层、示例插件�
 - rust-pinyin 0.10.0 和 pinyin-data 0.13.0 使用 MIT 许可，Copyright (c) 2016 mozillazg。
 - mlua 与 mlua-sys 使用 MIT，LuaJIT 由 luajit-src 静态构建。SQLite 属于公有领域。
 - 精确依赖见 Cargo.lock。发布包 licenses 目录包含各依赖的许可、来源与声明。
+- macOS 构建使用 plist、notify 及平台依赖，十进制计算使用 rust_decimal。resources/licenses 收录 plist 和 objc2 的上游许可，打包按目标平台筛选。

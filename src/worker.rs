@@ -219,9 +219,7 @@ impl Worker {
                             format!("更新于 {} 秒前", timestamp().saturating_sub(r.updated))
                         }
                     )
-                } else if job.settings {
-                    r.state
-                } else if r.paths.is_empty() {
+                } else if job.settings || r.paths.is_empty() {
                     r.state
                 } else {
                     String::new()

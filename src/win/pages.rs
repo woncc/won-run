@@ -316,7 +316,7 @@ impl App {
             return Ok(());
         }
         match self.quick.clone() {
-            Some(QuickAction::Alias(a)) => return self.run(a, false),
+            Some(QuickAction::Alias(a)) => return self.run(*a, false),
             Some(QuickAction::Copy(v)) => {
                 clip(self.h, Some(&v));
             }

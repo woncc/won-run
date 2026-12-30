@@ -2,17 +2,56 @@
 
 # WonRun
 
-**按 Alt + R，搜应用、运行命令、找文件。**
+**Windows 按 Alt + R，Mac 按 Option + R。输入应用名、拼音、文件名或一道算式。**
 
-WonRun 是用 Rust 编写的 Windows 10 / 11 x64 原生启动器。输入 `jsb` 启动记事本，输入 `e: 夏日市集` 查文件。遇到同名文件，可以直接看名称下面的目录，再按 Enter 打开。
+WonRun v0.1.3 面向 Windows 10 / 11 x64 和 macOS 14 及以上的 Apple Silicon（M1、M2、M3 等）。两端共用 Rust 匹配、排序、SQLite FTS5 目录索引和异步检索，界面分别使用 Win32 和 AppKit。无需账号、WebView 或 Everything。
 
-**自带文件搜索，无需安装 Everything。** 普通目录随解压即用。要搜索整个本地 NTFS 盘，可启用随包提供的高速索引服务。已有 Everything 的用户也可以继续使用它。搜索支持离线使用，无需账号或 Web 运行时。
+[正式发布与校验文件](https://github.com/woncc/won-run/releases) · [双平台候选构建](https://github.com/woncc/won-run/actions/workflows/ci.yml)
 
-[下载 v0.1.2 便携版](https://github.com/woncc/won-run/releases/download/v0.1.2/WonRun-v0.1.2-windows-x64.zip) · [SHA-256 校验文件](https://github.com/woncc/won-run/releases/download/v0.1.2/WonRun-v0.1.2-windows-x64.zip.sha256) · [全部版本](https://github.com/woncc/won-run/releases) · [Windows 构建](https://github.com/woncc/won-run/actions/workflows/ci.yml)
+## 快捷结果
+
+顶部只在有快捷项时出现。Enter 执行选中项，↑ ↓ 可在快捷项和普通结果间移动。下方第一项始终从 1 开始，快捷项不会重复出现在列表内。
+
+| 输入 | 效果 |
+|---|---|
+| `0.1+0.2`、`（2＋3）×4`、`200*10%` | 显示 0.3、20、20，按 Enter 复制。百分号只对前面的数除以 100 |
+| `123`、`2026-12-30`、`1.2.3`、`report.xlsx` | 保留普通搜索。用 `=2026-12-30` 强制计算。未完成的算式保持安静，除零显示提示 |
+| `gg`、`GG` | 精确别名优先于置顶项。Windows 在命令管理中设置，Mac 见下文 |
+| `example.com`、`192.168.1.20:8080` | 识别常见域名及 IP 端口，分别补 HTTPS、HTTP。其他域名可写完整 HTTP(S) 地址 |
+| `g 苹果 手机` | 启用下方模板后，本地编码查询词并生成网址，确认后才由浏览器联网 |
+
+## macOS 首次使用
+
+下载 `WonRun-v0.1.3-macos-arm64.zip` 和同名 `.zip.sha256` 到同一目录，在该目录执行以下命令。校验失败请停止打开。
+
+```bash
+shasum -a 256 -c WonRun-v0.1.3-macos-arm64.zip.sha256 &&
+ditto -x -k WonRun-v0.1.3-macos-arm64.zip . &&
+codesign --verify --deep --strict WonRun.app
+```
+
+把 WonRun.app 移到「应用程序」后双击。当前包为临时签名，未经过 Apple 公证。仅在确认来源和摘要可信后，如系统拦截未验证开发者，可按 [Apple 说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」选择「仍要打开」。无需关闭系统安全功能。
+
+- 橙色图标位于菜单栏，Dock 不显示。Option + R 显示或隐藏，Option + L 上次运行，Control + 1–9 快选普通结果，Esc 隐藏。应用紧凑单行，文件和目录显示第二行路径。
+- 自动扫描系统和用户应用目录。普通文件目录默认 `~/Public`，通过 FSEvents 更新。普通查询满两个字符或用 `e: 文件名` 可触发 Spotlight，结果取决于系统索引和权限。无需安装后台服务。
+- 菜单栏选择「编辑配置和别名…」，保存后选「重新加载配置与应用」。配置、数据库和备份位于 `~/Library/Application Support/WonRun/`。升级先退出，再替换应用包。可在 `[Config]` 中设 `EnglishOnShow=1` 临时切换英文输入，隐藏后恢复，或设 `Spotlight=0` 关闭系统补充检索。
+- 按应用包文件名去掉 `.app` 设置别名。例如要让 FF 也启动 Chrome，将第一行改成 `Google Chrome=gg|ff` 并删除 Firefox 那一行。网页搜索默认关闭，双端都可在 WonRun.ini 中添加下方 `[WebSearch]`，已有同名节时直接编辑。
+
+```ini
+[Aliases]
+Google Chrome=gg
+Firefox=ff
+Safari=ss
+
+[WebSearch]
+g=https://www.google.com/search?q={q}
+```
+
+## Windows 首次使用
+
+Windows 便携包为 `WonRun-v0.1.3-windows-x64.zip`。以下界面、皮肤、Lua、DLL、NTFS 高速服务和 Everything 集成说明均针对 Windows。
 
 ![WonRun 在 Surface Pro 3 上搜索夏日市集，两个同名 PDF 分别位于归档和提案目录](screenshots/search.png)
-
-## 第一次使用
 
 1. 下载 ZIP 和旁边的 `.sha256` 文件。在下载目录打开 PowerShell，执行下方命令。校验失败时请重新下载。
 2. 完整解压到自己可写的独立目录，双击 **WonRun.exe**。保留旁边的服务程序、皮肤与扩展。
@@ -20,7 +59,7 @@ WonRun 是用 Rust 编写的 Windows 10 / 11 x64 原生启动器。输入 `jsb` 
 4. 按 **Alt + C** 设置随系统启动、快捷键、主题、透明度和显示器跟随。右键菜单可创建开始菜单快捷方式。
 
 ```powershell
-$zip = '.\WonRun-v0.1.2-windows-x64.zip'
+$zip = '.\WonRun-v0.1.3-windows-x64.zip'
 $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw) -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 if ($actual -ne $expected) { throw 'SHA-256 mismatch' }
@@ -43,7 +82,7 @@ if ($actual -ne $expected) { throw 'SHA-256 mismatch' }
 
 ## 自动布局与皮肤
 
-v0.1.2 使用纯橙色图标、纯色原生标题栏和橙色选中标记。启用跟随系统主题时，标题栏随明暗模式切换。最小化、关闭和系统菜单仍由 Windows 处理，高对比度模式使用系统标题栏。
+Windows 使用纯橙色图标、纯色原生标题栏和橙色选中标记。启用跟随系统主题时，标题栏随明暗模式切换。最小化、关闭和系统菜单仍由 Windows 处理，高对比度模式使用系统标题栏。
 
 默认的 **B+C 自动布局** 根据结果调整行高，保留输入框、列表和键盘操作。
 
@@ -205,9 +244,11 @@ WonRun v0.1.0 的 [Windows 构建 e3f0d33](https://github.com/woncc/won-run/acti
 
 ## 构建与发布验证
 
-在 Windows x64 上准备稳定版 Rust、MSVC、Windows SDK 和 Python 3。在 x64 开发者命令提示符下按 [Windows CI](.github/workflows/ci.yml) 配置静态运行库及构建路径映射，再运行工作区测试、Release 构建和 `python package.py`。便携包和校验文件输出到 `dist`。
+在 Windows x64 上准备稳定版 Rust、MSVC、Windows SDK 和 Python 3。在 x64 开发者命令提示符下按 [双平台 CI](.github/workflows/ci.yml) 配置静态运行库及构建路径映射，再运行工作区测试、Release 构建和 `python package.py`。便携包和校验文件输出到 `dist`。
 
-CI 解压 ZIP，启动 WonRun，用临时目录和 Lua 命令核对文件搜索、混合结果行高和控件复用。[发布流程](.github/workflows/release.yml) 从通过检查的 main 提交直接取用同一 ZIP，核对摘要，发布后从公开下载地址取回文件，在 Windows 上再次校验并启动。
+macOS 使用 Xcode 命令行工具、稳定版 Rust 和 Python 3，运行 `bash .github/build-mac.sh`，再运行 `bash .github/smoke-mac.sh dist`。Rust 链接 Swift AppKit 对象，生成一个 arm64 主程序。打包检查架构、构建路径、动态库、签名和解压后执行权限。
+
+Windows CI 解压 ZIP，启动 WonRun，用临时目录和 Lua 命令核对文件搜索、混合结果行高和控件复用。[发布流程](.github/workflows/release.yml) 从通过检查的 main 提交直接取用两端已测试的 ZIP，核对摘要，发布后从公开下载地址取回文件，在两个系统再次校验并启动。
 
 ## 已知限制
 

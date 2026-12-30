@@ -108,7 +108,7 @@ impl Core {
                     .iter()
                     .chain(self.quick.iter().filter_map(|q| {
                         if let QuickAction::Alias(a) = q {
-                            Some(a)
+                            Some(a.as_ref())
                         } else {
                             None
                         }

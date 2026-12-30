@@ -480,6 +480,16 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
       guard quick?.last == "0.3" else { return }
     } else if step % 2 == 1 {
       guard rows.first?.first == "wrnative7391.txt" else { return }
+    } else if step % 4 == 2 {
+      guard quick?.last?.hasSuffix("/Safari.app") == true, selection == -1,
+        !rows.contains(where: { $0.last?.hasSuffix("/Safari.app") == true }) else { return }
+      if step == 2 && !rows.isEmpty {
+        let editor = NSTextView()
+        _ = control(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
+        precondition(selection == 0)
+        _ = control(field, textView: editor, doCommandBy: #selector(NSResponder.moveUp(_:)))
+        precondition(selection == -1)
+      }
     } else if !(quick?.last?.hasSuffix("Safari.app") ?? false)
       && !rows.contains(where: { $0.last?.hasSuffix("Safari.app") == true })
     {
