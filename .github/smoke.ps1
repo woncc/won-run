@@ -55,6 +55,15 @@ public static class LauncherSmoke {
             height(0) <= 0 || height(0) >= fileHeight || height(1) != fileHeight ||
             data(0) != 0 || data(1) != 1) throw new Exception("Unexpected mixed list layout");
         Console.WriteLine("Search OK. Reused controls, command/file heights: {0}/{1}", height(0), height(1));
+        SendMessage(edit, 12, 0, "0.1+0.2");
+        WaitFor(p, () => {
+            var text = new StringBuilder(128);
+            SendMessage(GetDlgItem(h, 14), 13, text.Capacity, text);
+            return text.ToString().Contains("0.3");
+        }, "decimal quick slot");
+        SendMessage(edit, 12, 0, "wrsmoke7391");
+        WaitFor(p, () => label(0) == "wrsmoke7391" && label(1) == "wrsmoke7391.txt", "restore list indices");
+        Console.WriteLine("Quick slot OK");
         PostMessage(h, 0x8002, 0, IntPtr.Zero);
         if (!p.WaitForExit(10000) || p.ExitCode != 0) throw new Exception("Launcher exit failed");
     }

@@ -101,7 +101,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
                         return bg;
                     }
                 } else {
-                    SetTextColor(a as isize, f);
+                    SetTextColor(
+                        a as isize,
+                        if GetDlgCtrlID(b) == 14 {
+                            if bg < 0x888888 { 0x70acff } else { 0x003bab }
+                        } else {
+                            f
+                        },
+                    );
                 }
                 SetBkColor(a as isize, bg);
                 return brush;
@@ -146,6 +153,7 @@ struct App {
     all: Arc<Vec<Item>>,
     displayed: u32,
     search: worker::Worker,
+    quick: Option<QuickAction>,
     hits: Vec<Item>,
     last: Option<Item>,
     lock: Option<Item>,
@@ -301,6 +309,7 @@ pub unsafe fn start() -> Result<()> {
         items: vec![],
         all: Arc::default(),
         displayed: 0,
+        quick: None,
         hits: vec![],
         last: None,
         lock: None,
@@ -666,6 +675,7 @@ impl App {
         SendMessageW(edit, 0xb1, end as usize, end as isize);
     }
     unsafe fn param(&mut self, a: Item) {
+        self.quick = None;
         self.lock = Some(a.clone());
         self.hits = vec![a.clone()];
         self.render();
@@ -881,7 +891,7 @@ impl App {
             {
                 if let Some(r) = results(&d) {
                     let start = self.hits.len();
-                    append_unique(&mut self.hits, r);
+                    won_run::quick::append(&mut self.hits, self.quick.as_ref(), r);
                     if self.hits.len() > start {
                         self.render_from(start)
                     }

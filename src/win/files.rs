@@ -298,13 +298,14 @@ impl App {
                 0
             };
             if b.append {
-                append_unique(&mut self.hits, b.hits)
+                won_run::quick::append(&mut self.hits, self.quick.as_ref(), b.hits)
             } else {
+                self.quick = b.quick;
                 self.hits = b.hits
             }
             self.displayed = self.request;
             self.render_from(start);
-            if !b.note.is_empty() && self.hits.is_empty() {
+            if self.quick.is_none() && !b.note.is_empty() && self.hits.is_empty() {
                 set(self.ctrl(12), &format!("没有匹配项    {}", b.note))
             }
             if let Some(q) = b.everything {
@@ -316,7 +317,8 @@ impl App {
                     None,
                 );
             }
-            if self.hits.len() == 1
+            if self.quick.is_none()
+                && self.hits.len() == 1
                 && b.auto
                 && !self.query.is_empty()
                 && self.c.on("ExecuteIfOnlyOne")

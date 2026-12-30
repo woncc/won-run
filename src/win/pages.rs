@@ -156,6 +156,7 @@ impl App {
     }
     pub(super) unsafe fn home(&mut self) {
         self.begin(0, "WonRun", 462);
+        self.quick = None;
         self.query.clear();
         let width = draw::number("minimumwidth", 700).clamp(700, GetSystemMetrics(0).max(700));
         let height = Self::results_height(false);
@@ -262,6 +263,71 @@ impl App {
             }
         }
     }
+    // LB_ERR (-1) represents slot selection. List indexes always refer to hits.
+    unsafe fn slot_text(&self) {
+        if let Some(action) = &self.quick {
+            let active = SendMessageW(self.ctrl(11), LB_GETCURSEL, 0, 0) < 0;
+            set(
+                self.ctrl(14),
+                &format!("{} {}", if active { "▶" } else { "  " }, action.label()),
+            );
+        }
+    }
+    unsafe fn place_slot(&mut self) {
+        let slot = if self.ctrl(14) == 0 && self.quick.is_some() {
+            self.add(
+                14,
+                "STATIC",
+                "",
+                12,
+                56,
+                self.dim.0 - 45,
+                32,
+                0x100 | 0x80 | 0x200 | 0x4000,
+            )
+        } else {
+            self.ctrl(14)
+        };
+        if slot == 0 {
+            return;
+        }
+        let list = self.ctrl(11);
+        let space = if self.quick.is_some() { 34 } else { 0 };
+        let height = (self.dim.1 - 192 - space).max(1);
+        if let Some(i) = self.controls.iter().position(|&h| h == list) {
+            let r = &mut self.layout[i];
+            if r.1 != 56 + space || r.3 != height {
+                r.1 = 56 + space;
+                r.3 = height;
+                MoveWindow(
+                    list,
+                    draw::px(r.0),
+                    draw::px(r.1),
+                    draw::px(r.2),
+                    draw::px(r.3),
+                    1,
+                );
+            }
+        }
+        ShowWindow(slot, if space > 0 { SW_SHOWNA } else { SW_HIDE });
+    }
+    unsafe fn execute_quick(&mut self) -> Result<()> {
+        if self.displayed != self.request || self.query != title(self.ctrl(10)) {
+            return Ok(());
+        }
+        match self.quick.clone() {
+            Some(QuickAction::Alias(a)) => return self.run(a, false),
+            Some(QuickAction::Copy(v)) => {
+                clip(self.h, Some(&v));
+            }
+            Some(QuickAction::Open(v) | QuickAction::Web(_, v)) => {
+                shell(&v, "", "", SW_SHOW, false)?
+            }
+            _ => return Ok(()),
+        }
+        self.show(false);
+        Ok(())
+    }
     pub(super) unsafe fn render(&mut self) {
         self.render_from(0)
     }
@@ -269,6 +335,9 @@ impl App {
         let adaptive = draw::adaptive();
         if adaptive && start == 0 {
             self.fit_results();
+        }
+        if start == 0 {
+            self.place_slot()
         }
         let list = self.ctrl(11);
         let selected = SendMessageW(list, LB_GETCURSEL, 0, 0);
@@ -330,7 +399,11 @@ impl App {
         SendMessageW(
             list,
             LB_SETCURSEL,
-            if start == 0 { 0 } else { selected as usize },
+            if start == 0 {
+                if self.quick.is_some() { usize::MAX } else { 0 }
+            } else {
+                selected as usize
+            },
             0,
         );
         if start != 0 {
@@ -341,6 +414,11 @@ impl App {
         self.status()
     }
     unsafe fn status(&self) {
+        self.slot_text();
+        if self.quick.is_some() && SendMessageW(self.ctrl(11), LB_GETCURSEL, 0, 0) < 0 {
+            set(self.ctrl(12), "Enter 确认快捷操作    ↓ 选择普通结果");
+            return;
+        }
         if self.lock.is_some() {
             return;
         }
@@ -804,6 +882,10 @@ impl App {
                     self.run(x, false)?
                 }
             }
+            14 if self.page == 0 => self.execute_quick()?,
+            13 if self.quick.is_some() && SendMessageW(self.ctrl(11), LB_GETCURSEL, 0, 0) < 0 => {
+                self.execute_quick()?
+            }
             13 | 39 => {
                 if let Some(x) = self.selected() {
                     self.run(x, id == 39)?
@@ -1110,7 +1192,7 @@ impl App {
         }
         let action = match k {
             13 => 13,
-            32 if self.c.on("SpaceKey") && self.lock.is_none() => 13,
+            32 if self.c.on("SpaceKey") && self.lock.is_none() && self.quick.is_none() => 13,
             112 => 52,
             113 => 31,
             116 => 35,
@@ -1146,11 +1228,13 @@ impl App {
                 } else if !self.hits.is_empty() {
                     let h = self.ctrl(11);
                     let i = SendMessageW(h, LB_GETCURSEL, 0, 0);
-                    let n = self.hits.len() as isize;
+                    let offset = isize::from(self.quick.is_some());
+                    let n = self.hits.len() as isize + offset;
                     SendMessageW(
                         h,
                         LB_SETCURSEL,
-                        (i + if k == 38 { -1 } else { 1 }).rem_euclid(n) as usize,
+                        ((i + offset + if k == 38 { -1 } else { 1 }).rem_euclid(n) - offset)
+                            as usize,
                         0,
                     );
                     self.status()
@@ -1158,6 +1242,9 @@ impl App {
                 return Ok(true);
             }
             48..=57 | 96..=105 if ctrl => {
+                if self.displayed != self.request || self.query != title(self.ctrl(10)) {
+                    return Ok(true);
+                }
                 let i = (k % 16 + if self.c.on("IndexFrom0to9") { 0 } else { 9 }) % 10;
                 if let Some(x) = self
                     .hits

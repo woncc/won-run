@@ -486,6 +486,15 @@ pub fn scan(p: &Path, rule: &Item, d: i32, out: &mut Vec<Item>) {
             continue;
         }
         let Ok(t) = e.file_type() else { continue };
+        // Apple ships Safari as a Cryptex symlink. Treat a bundle link as
+        // one launch target, without following arbitrary directory links.
+        #[cfg(target_os = "macos")]
+        if crate::bundle::package(&e.path())
+            && (t.is_dir() || (t.is_symlink() && e.path().is_dir()))
+        {
+            scan(&e.path(), rule, 0, out);
+            continue;
+        }
         if t.is_dir() {
             if d != 0 {
                 scan(&e.path(), rule, if d < 0 { -1 } else { d - 1 }, out)

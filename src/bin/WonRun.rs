@@ -12,7 +12,14 @@ fn main() {
         }
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "../mac/mod.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+fn main() {
+    mac::run()
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
     eprintln!("Build WonRun for x86_64-pc-windows-gnu");
     std::process::exit(1)
