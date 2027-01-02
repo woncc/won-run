@@ -183,6 +183,7 @@ pub struct Item {
     pub last_run: i64,
     pub count: i64,
     pub from_everything: bool,
+    pub remote: bool,
 }
 impl Item {
     pub fn file(p: &str) -> Self {

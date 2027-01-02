@@ -157,6 +157,7 @@ pub mod model;
 #[cfg(windows)]
 pub mod pipe;
 pub mod search;
+pub mod search_providers;
 
 #[cfg(target_os = "macos")]
 pub mod bundle;

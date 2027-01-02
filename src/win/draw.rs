@@ -22,7 +22,7 @@ pub fn adaptive() -> bool {
     result_layout() == ResultLayout::Auto
 }
 pub fn item_height(item: &Item) -> i32 {
-    if path_row(item) {
+    if item.remote || path_row(item) {
         px(PATH_HEIGHT)
     } else {
         row()
@@ -35,7 +35,17 @@ pub fn skin(c: Ini) {
     SKIN.replace(c);
 }
 pub fn paths(a: &[Item]) {
-    PATHS.replace(a.iter().map(|x| x.path.clone()).collect());
+    PATHS.replace(
+        a.iter()
+            .map(|x| {
+                if x.remote {
+                    String::new()
+                } else {
+                    x.path.clone()
+                }
+            })
+            .collect(),
+    );
 }
 pub unsafe fn release() {
     DECOR.replace(Decor::default());

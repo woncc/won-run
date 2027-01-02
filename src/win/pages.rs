@@ -348,7 +348,9 @@ impl App {
         }
         draw::paths(&self.hits);
         for x in &self.hits[start..] {
-            let kind = if x.from_everything {
+            let kind = if x.remote {
+                "文档"
+            } else if x.from_everything {
                 if x.name.starts_with("[E] ") {
                     "外部"
                 } else if self.c.get("Files/Mode") == "fast" {
@@ -385,7 +387,7 @@ impl App {
                 kind
             );
             let index = SendMessageW(list, LB_ADDSTRING, 0, w(&s).as_ptr() as isize);
-            if adaptive && index >= 0 && path_row(x) {
+            if index >= 0 && (x.remote || (adaptive && path_row(x))) {
                 // LBS_HASSTRINGS leaves itemData available for the owner-draw path flag.
                 SendMessageW(list, LB_SETITEMDATA, index as usize, 1);
                 SendMessageW(
@@ -1157,6 +1159,39 @@ impl App {
             }
         }
 
+        let text = title(self.ctrl(10));
+        let remote = self.page == 0
+            && self.lock.is_none()
+            && won_run::search_providers::split(&self.c, &text).is_some();
+        if remote {
+            if k == 27 {
+                self.show(false);
+                return Ok(true);
+            }
+            if k == 32 {
+                return Ok(false);
+            }
+            if k == 9 {
+                return Ok(true);
+            }
+            if ctrl
+                && k == 67
+                && let Some(a) = self.selected().filter(|a| a.remote)
+            {
+                clip(
+                    self.h,
+                    Some(if mods & 4 != 0 || a.desc.is_empty() {
+                        &a.path
+                    } else {
+                        &a.desc
+                    }),
+                );
+                return Ok(true);
+            }
+        }
+        if self.page == 0 && k == 32 && !self.c.at("search_providers", &text).is_empty() {
+            return Ok(false);
+        }
         if k == 27 {
             if self.page != 0 {
                 self.cancel()
@@ -1241,7 +1276,14 @@ impl App {
                 }
                 return Ok(true);
             }
-            48..=57 | 96..=105 if ctrl => {
+            48..=57 | 96..=105
+                if ctrl
+                    || (remote
+                        && mods == 0
+                        && self.displayed == self.request
+                        && !self.hits.is_empty()
+                        && k % 16 != 0) =>
+            {
                 if self.displayed != self.request || self.query != title(self.ctrl(10)) {
                     return Ok(true);
                 }

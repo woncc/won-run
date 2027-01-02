@@ -684,6 +684,11 @@ impl App {
         set(self.ctrl(12), &format!("{}  >>  参数   ↑ ↓ 历史", a.name));
     }
     unsafe fn run(&mut self, a: Item, admin: bool) -> Result<()> {
+        if a.remote {
+            shell(&a.path, "", "", SW_SHOW, false)?;
+            self.show(false);
+            return Ok(());
+        }
         let locked_input = self.lock.as_ref().map(|_| title(self.ctrl(10)));
         let param = a.launch_args(&self.query, locked_input.as_deref());
         let param = if a.required() && param.is_empty() {

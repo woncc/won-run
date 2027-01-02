@@ -176,7 +176,7 @@ mod tests {
     fn domains() {
         for (s, out) in [
             ("github.com/a", "https://github.com/a"),
-            ("192.168.0.1:8080", "http://192.168.0.1:8080"),
+            ("192.0.2.1:8080", "http://192.0.2.1:8080"),
             ("localhost:3000", "http://localhost:3000"),
             ("https://intranet", "https://intranet"),
             ("[::1]:80", "http://[::1]:80"),

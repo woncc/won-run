@@ -150,7 +150,9 @@ impl Core {
                     settings: false,
                 });
                 let (scope, q) = split_query(arg);
-                let spot = self.c.on("Spotlight")
+                let remote = won_run::search_providers::split(&self.c, arg).is_some();
+                let spot = !remote
+                    && self.c.on("Spotlight")
                     && self.c.get("Files/Mode") != "off"
                     && match scope {
                         Scope::All => q.chars().count() >= 2,
@@ -158,7 +160,7 @@ impl Core {
                         _ => false,
                     };
                 return Ok(
-                    json!({"spot":if spot{q}else{""},"seq":self.seq,"dir":scope==Scope::Dirs}),
+                    json!({"remote":remote,"spot":if spot{q}else{""},"seq":self.seq,"dir":scope==Scope::Dirs}),
                 );
             }
             "spot" => {
@@ -181,10 +183,12 @@ impl Core {
             _ => anyhow::bail!("Invalid action"),
         }
         let mut changed = op == "spot";
+        let mut note = String::new();
         while let Ok(b) = self.worker.rx.try_recv() {
             if b.seq != self.seq {
                 continue;
             }
+            note = b.note;
             changed = true;
             self.ready = true;
             if !b.append {
@@ -209,10 +213,16 @@ impl Core {
         });
         let rows: Vec<_> = hits
             .iter()
-            .map(|x| json!([x.name, if path_row(x) { "file" } else { "app" }, x.path]))
+            .map(|x| {
+                if x.remote {
+                    json!([x.name, "remote", x.path, x.desc])
+                } else {
+                    json!([x.name, if path_row(x) { "file" } else { "app" }, x.path])
+                }
+            })
             .collect();
         Ok(
-            json!({"rows":rows,"quick":quick,"seq":self.seq,"expand":expand_results(&self.text,hits.first())}),
+            json!({"note":note,"rows":rows,"quick":quick,"seq":self.seq,"expand":expand_results(&self.text,hits.first())}),
         )
     }
 }

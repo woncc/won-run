@@ -251,7 +251,10 @@ impl App {
         };
         let (scope, q) = split_query(&text);
         let mut extra = vec![];
-        if !settings && !matches!(scope, Scope::Files | Scope::Dirs) {
+        if !settings
+            && won_run::search_providers::split(&self.c, &text).is_none()
+            && !matches!(scope, Scope::Files | Scope::Dirs)
+        {
             if self.c.num("CompareMode") == 2 {
                 extra.extend(
                     self.all

@@ -17,7 +17,7 @@ WonRun v0.1.3 面向 Windows 10 / 11 x64 和 macOS 14 及以上的 Apple Silicon
 | `0.1+0.2`、`（2＋3）×4`、`200*10%` | 显示 0.3、20、20，按 Enter 复制。百分号只对前面的数除以 100 |
 | `123`、`2026-12-30`、`1.2.3`、`report.xlsx` | 保留普通搜索。用 `=2026-12-30` 强制计算。未完成的算式保持安静，除零显示提示 |
 | `gg`、`GG` | 精确别名优先于置顶项。Windows 在命令管理中设置，Mac 见下文 |
-| `example.com`、`192.168.1.20:8080` | 识别常见域名及 IP 端口，分别补 HTTPS、HTTP。其他域名可写完整 HTTP(S) 地址 |
+| `example.com`、`192.0.2.20:8080` | 识别常见域名及 IP 端口，分别补 HTTPS、HTTP。其他域名可写完整 HTTP(S) 地址 |
 | `g 苹果 手机` | 启用下方模板后，本地编码查询词并生成网址，确认后才由浏览器联网 |
 
 ## macOS 首次使用
@@ -257,3 +257,23 @@ Windows CI 解压 ZIP，启动 WonRun，用临时目录和 Lua 命令核对文�
 ## 来源与许可
 
 感谢 [ALMRun-rs](https://github.com/woncc/ALMRun-rs)、[goz](https://github.com/mustafaahci/goz)、rust-pinyin、LuaJIT、mlua 和 SQLite。WonRun 经权利人授权公开源码和发行程序，自有代码**保留权利**，未授予通用开源许可。goz-winfs 固定到上游 v0.9.0 的提交，仓库内的 goz-core 基于同一提交修改，均遵循 MIT。详见 [LICENSE](LICENSE)、[来源与声明](NOTICE.md)、[goz 许可](LICENSE-goz) 和压缩包内的 licenses 目录。
+
+### 自定义 JSON 搜索源
+
+在本机 WonRun.ini 中按需设置。每行一个前缀，竖线右边是可选备用地址。示例域名仅说明格式。
+
+```ini
+[search_providers]
+docs=https://docs.example.org/search?include_cold=0|https://mirror.example.org/search?include_cold=0
+archive=https://docs.example.org/search?include_cold=1
+```
+
+输入前缀和一个空格后再输入关键词。停顿 40 毫秒时发出 GET 请求，附加 UTF-8 编码的 q 和 limit=8。单次请求最多 800 毫秒，主端点不可用时查询备用地址。未命中前缀时不启动网络客户端。远端查询不进入本地搜索历史。需要系统自带的 curl。
+
+响应示例
+
+```json
+{"results":[{"title":"安装指南","project":"Demo","tier":1,"heading":"准备工具","snippet":"请确认工具版本。","doc_url":"/docs/guide#tools"}]}
+```
+
+文档地址必须是当前服务下以单个斜杠开头的路径。Enter 或已显示的数字打开文档，Esc 隐藏，空格继续输入。按 ⌘C 复制摘要，⇧⌘C 复制链接，Windows 使用 Ctrl 代替 ⌘。单条结果不会自动运行。

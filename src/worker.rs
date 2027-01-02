@@ -41,7 +41,7 @@ impl Worker {
     pub fn new(
         c: &Ini,
         db_path: PathBuf,
-        wake: impl Fn() + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
         external: impl Fn() -> bool + Send + 'static,
     ) -> Self {
         let (tx, rx) = mpsc::channel::<Work>();
@@ -49,6 +49,7 @@ impl Worker {
         let latest = Arc::new(AtomicU32::new(0));
         let live = latest.clone();
         let cfg = c.clone();
+        let wake = Arc::new(wake);
         std::thread::spawn(move || {
             let local = if matches!(cfg.get("Files/Mode"), "normal" | "fast")
                 && !cfg.get("Files/Roots").trim().is_empty()
@@ -64,7 +65,13 @@ impl Worker {
             .map(Db);
             while let Ok(mut job) = rx.recv() {
                 while let Ok(new) = rx.recv_timeout(std::time::Duration::from_millis(
-                    cfg.num("SearchDebounceMs").clamp(0, 250) as u64,
+                    if !job.settings
+                        && crate::search_providers::split(&job.config, &job.text).is_some()
+                    {
+                        40
+                    } else {
+                        cfg.num("SearchDebounceMs").clamp(0, 250) as u64
+                    },
                 )) {
                     job = new;
                 }
@@ -76,6 +83,45 @@ impl Worker {
                     }
                 };
                 let c = &job.config;
+                if !job.settings
+                    && let Some((endpoints, term)) = crate::search_providers::split(c, &job.text)
+                {
+                    if stale() {
+                        continue;
+                    }
+                    let live = live.clone();
+                    let results = results.clone();
+                    let wake = wake.clone();
+                    let endpoints = endpoints.to_owned();
+                    let term = term.to_owned();
+                    std::thread::spawn(move || {
+                        let stale = || live.load(Ordering::Acquire) != seq;
+                        let result = crate::search_providers::search(&endpoints, &term, stale);
+                        let note = match &result {
+                            None => "搜索源暂时不可用",
+                            Some(_) if term.is_empty() => "请输入关键词",
+                            Some(rows) if rows.is_empty() => "没有匹配的文档",
+                            _ => "",
+                        }
+                        .to_owned();
+                        if !stale()
+                            && results
+                                .send(Batch {
+                                    seq,
+                                    hits: result.unwrap_or_default(),
+                                    auto: false,
+                                    append: false,
+                                    quick: None,
+                                    note,
+                                    everything: None,
+                                })
+                                .is_ok()
+                        {
+                            wake()
+                        }
+                    });
+                    continue;
+                }
                 let mode = c.get("Files/Mode");
                 let (scope, q) = split_query(&job.text);
                 let forced = matches!(scope, Scope::Files | Scope::Dirs);

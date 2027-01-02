@@ -24,8 +24,19 @@ private var launcher: Launcher!
 
 private final class Panel: NSPanel {
   override var canBecomeKey: Bool { true }
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+      let n = Int(event.charactersIgnoringModifiers ?? ""), n > 0, launcher.canPick(n - 1) {
+      launcher.execute(n - 1)
+      return
+    }
+    super.sendEvent(event)
+  }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let key = event.charactersIgnoringModifiers ?? ""
+    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    if key.lowercased() == "c", flags == [.command] || flags == [.command, .shift],
+      launcher.copyResult(link: flags.contains(.shift)) { return true }
     if event.modifierFlags.contains(.control), let n = Int(key), n > 0, !launcher.composing {
       launcher.execute(n - 1)
       return true
@@ -48,6 +59,18 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
   let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   var rows = [[String]](), quick: [String]?
   var selection = -1, seq = -1
+  var remote = false
+  var note = ""
+  func canPick(_ i: Int) -> Bool {
+    remote && !composing && seq >= 0 && rows.indices.contains(i) && rows[i][1] == "remote"
+  }
+  func copyResult(link: Bool) -> Bool {
+    guard canPick(selection) else { return false }
+    let row = rows[selection]
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(link || row[3].isEmpty ? row[2] : row[3], forType: .string)
+    return true
+  }
   var hotkeys = [EventHotKeyRef]()
   var config = Record()
   var previous: TISInputSource?
@@ -314,6 +337,9 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
     cancelMetadata()
     let request = core("query", field.stringValue) as! Record
     seq = request["seq"] as! Int
+    remote = request["remote"] as? Bool == true
+    note = ""
+    if remote { hint.stringValue = "正在搜索…" }
     rows = []
     quick = nil
     selection = -1
@@ -371,6 +397,7 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
   }
   func receive(_ value: Any) {
     guard let result = value as? Record, result["seq"] as? Int == seq, !composing else { return }
+    note = result["note"] as? String ?? ""
     let first = rows.isEmpty && quick == nil
     rows = result["rows"] as? [[String]] ?? []
     quick = result["quick"] as? [String]
@@ -390,6 +417,11 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
     scroll.frame = NSMakeRect(15, 36, 604, top - 36)
     hint.frame = NSMakeRect(22, 10, 590, 17)
     hint.stringValue = "\(rows.count) 项     ↑ ↓ 选择    ↩ 确认    ⌃ 1–9 快选    esc 隐藏"
+    if remote {
+      hint.stringValue = note.isEmpty
+        ? "\(rows.count) 项    ↑ ↓ 选择    ⌘C 摘要    ⇧⌘C 链接    ↩ 或数字打开    esc 隐藏"
+        : note
+    }
     refresh()
   }
   func refresh() {
@@ -405,11 +437,12 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
   }
   func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-    rows[row][1] == "file" ? 54 : 34
+    rows[row][1] == "file" || rows[row][1] == "remote" ? 54 : 34
   }
   func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row i: Int) -> NSView? {
     let row = rows[i]
-    let file = row[1] == "file"
+    let document = row[1] == "remote"
+    let file = row[1] == "file" || document
     let cell = NSView(frame: NSMakeRect(0, 0, 600, file ? 54 : 34))
     cell.wantsLayer = true
     cell.layer?.cornerRadius = 7
@@ -421,13 +454,18 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
       let l = NSTextField(labelWithString: text)
       l.font = .systemFont(ofSize: size)
       l.textColor = color
-      l.lineBreakMode = .byTruncatingMiddle
+      l.lineBreakMode = document ? .byTruncatingTail : .byTruncatingMiddle
       l.frame = NSMakeRect(x, y, width, 21)
       cell.addSubview(l)
     }
     label(
       i < 9 ? "\(i+1)" : "", 9, file ? 16 : 6, 21, 13,
       selection == i ? accent : .secondaryLabelColor)
+    if document {
+      label(row[0], 36, 28, 551, 15, .labelColor)
+      label(row[3], 36, 4, 551, 13, .secondaryLabelColor)
+      return cell
+    }
     let icon = NSImageView(frame: NSMakeRect(34, file ? 15 : 5, 24, 24))
     icon.image = NSWorkspace.shared.icon(forFile: row[2])
     cell.addSubview(icon)
@@ -451,15 +489,15 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDele
       default: open(q[2])
       }
     } else if rows.indices.contains(i) {
-      open(rows[i][2])
+      open(rows[i][2], record: rows[i][1] != "remote")
     }
   }
-  func open(_ path: String) {
+  func open(_ path: String, record: Bool = true) {
     guard let target = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(string: path) else {
       return
     }
     if NSWorkspace.shared.open(target) {
-      _ = core("record", path)
+      if record { _ = core("record", path) }
       hide()
     } else {
       NSSound.beep()
